@@ -1,42 +1,52 @@
-# Test report — 1.0.0
+# Test report — 1.0.1
 
-Environment: isolated Debian 13 container; Python 3.13, GNU tar and installed compression utilities. Shell syntax and embedded Python compilation passed. Both CLI `--help` and `--version` ran successfully. No live OpenSSH server or running systemd/cron was available.
+Status: release candidate, not independently audited. The maintainer reported a successful backup on real source/destination servers using version 1.0.0. That report does not verify 1.0.1.
 
-## Executed local tests
+## Local regression checks
+
+Environment: isolated Debian 13 container, Python 3.13, GNU tar and compression utilities. Both shell scripts passed `sh -n`, embedded Python compilation, `--version` and `--help`. A separate regression harness ran the following 30 checks. All passed in the final run.
 
 | Test | Result |
 |---|---|
-| Input validation / cron injection / ED25519 fingerprint | PASS |
-| Archive zstd + excludes + verification + safe restore | PASS |
-| Archive gzip + excludes + verification | PASS |
-| Archive bzip2 + excludes + verification | PASS |
-| Archive xz + excludes + verification | PASS |
-| Archive none + excludes + verification | PASS |
-| SQLite consistent snapshot and archived dump | PASS |
-| Pending backup retained after simulated outage; success moves to local retention | PASS |
-| Receiver ping with actual unprivileged SO_PEERCRED identity | PASS |
-| Receiver commit: SHA256, root ownership, private file | PASS |
-| Idempotent retry: same job does not duplicate or overwrite | PASS |
-| Same job with modified hash rejected | PASS |
-| Upload rate limit | PASS |
-| Corrupt upload rejected, partial removed, previous backup retained | PASS |
-| Interrupted upload rejected; no valid backup published | PASS |
-| Delete request, path traversal and oversized upload rejected | PASS |
-| Unregistered OS user rejected | PASS |
-| Upload UID cannot read or delete protected backup | PASS |
-| Quota rejection leaves old backup intact | PASS |
-| Retention count+age, protected window, latest backup preserved | PASS |
-| Restricted login-shell rejects arbitrary commands | PASS |
+| Source Enter defaults (N, Y, 0, 22) and required input | PASS |
+| Destination Enter defaults (N, Y, 0, 22) and required input | PASS |
+| Numeric cron validation and invalid expression rejection | PASS |
+| ED25519 public key parsing, fingerprint, type rejection and private-file mode (test keygen stand-in) | PASS |
+| Actual ZSTD archive, exclusion and verification | PASS |
+| Actual GZIP archive, exclusion and verification | PASS |
+| Actual BZIP2 archive, exclusion and verification | PASS |
+| Actual XZ archive, exclusion and verification | PASS |
+| Actual uncompressed TAR archive, exclusion and verification | PASS |
+| Local receiver socket transfer, short filename, metadata, root-only modes and SHA256 receipt (mocked peer authorization) | PASS |
+| Same-job idempotent retry | PASS |
+| Same-job modified data rejected | PASS |
+| Corrupt upload rejected without publication | PASS |
+| Unsupported deletion request rejected | PASS |
+| Quota rejection preserves existing backup | PASS |
+| Mixed legacy/new archive listing and verification | PASS |
+| New-name export and actual safe staging restore | PASS |
+| Missing metadata fails closed | PASS |
+| Mixed-format retention preserves newest | PASS |
+| Retention removes old short archive and sidecar | PASS |
+| Source signed-manifest flow, missing trust and tamper rejection (test keygen stand-in) | PASS |
+| Destination signed-manifest flow, missing trust and tamper rejection (test keygen stand-in) | PASS |
+| Wrong signing key rejected (test keygen stand-in) | PASS |
+| Release selection, preview flag, daily cache (mocked GitHub API) | PASS |
+| Source upgrade using original 1.0.0 updater | PASS |
+| Source rejects bad hash, wrong role, same version | PASS |
+| Destination upgrade using original 1.0.0 updater | PASS |
+| Destination rejects bad hash, wrong role, same version | PASS |
+| GitHub signed update flow, explicit approval, local executable installation and rollback (mock downloads and test keygen stand-in) | PASS |
+| Destination rollback to 1.0.0 converts short name to legacy name (mocked systemctl) | PASS |
 
-**21/21 local functional tests passed.**
+**30/30 checks passed within the stated test boundaries.** The receiver used real local socket transfers but mocked peer/account authorization; this does not retest SSH access control or the real account identity checks. Because OpenSSH was unavailable and package installation failed due to network resolution, the signature tests used a test-only subprocess stand-in backed by real Ed25519 cryptography. This tests the application's verification/failure flow, not actual OpenSSH `ssh-keygen -Y` invocation or SSHSIG interoperability. The GitHub API/downloads and systemd service operations were mocked. No test key or stand-in is included in the release.
 
-The receiver tests used a real Unix-domain socket with a separate unprivileged process and kernel `SO_PEERCRED` identity. The pending-upload test used a simulated network outage; the login-shell test invoked the generated script as an unprivileged user. These are not end-to-end SSH tests.
+## Deployment tests still required
 
-## Not yet verified
+- Fresh interactive setup across two real servers: package installation, defaults, TAB completion, source key registration, pinned destination fingerprint and actual SSH transfers.
+- Upgrade a real 1.0.0 installation: verify existing profiles, keys, vault files, cron, and old-format backup checksums; confirm a new short-name backup and restore.
+- Run all negative SSH tests from README, including real authorization and forwarding denial; verify receiver systemd restart and cron behavior after reboot. Test actual 1.0.1 rollback with a test vault, including conversion of new names and receiver startup.
+- Use the maintainer's own signing key and real `ssh-keygen -Y sign/verify` to publish a signed test release, then test detection, signature verification, refusal of modified assets and explicit installation on a disposable server. No real signed release is included in this package.
+- Revalidate optional age, MySQL/MariaDB, PostgreSQL, SQLite, Telegram, rate limiting, live network interruption, large archives, concurrent sources, distribution variants and SELinux/PAM behavior.
 
-- SSH daemon configuration syntax/effective Match block and reload/rollback on an actual target, host-key pinning and authentication, SFTP/SCP/forwarding denial over a network.
-- Real systemd receiver and cron lifecycle, reboot recovery, package installation and all intended distribution variants (including SELinux/PAM behavior).
-- age encryption/decryption, MySQL/MariaDB and PostgreSQL integrations, Telegram delivery, real network retry and bandwidth throttling, very large/concurrent transfers, long-running operational and adversarial security tests.
-- Noninteractive installation, interactive TAB completion on supported distros, release update rollback in a real installation.
-
-No claim of a completed independent security audit or production readiness is made. Follow the live tests and recovery instructions in README before using this for production.
+Maintain independent backups and administrator console access before deploying. Local checks are not a security audit or production readiness certification.

@@ -21,3 +21,7 @@ source.json
 __pycache__/
 *.pyc
 *.previous
+# Release signing private keys and generated local state
+*release-signing
+*release-signing.key
+release-check.json

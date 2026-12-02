@@ -1,10 +1,14 @@
 # TopikoBackup
 
+[English](README.md) | [فارسی](README.fa.md)
+
+![Version](https://img.shields.io/badge/version-1.0.1-11CE98) ![License](https://img.shields.io/badge/license-MIT-blue) ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
+
 **Secure Linux Backup Manager** — Simple to use. Secure by default.
 
 TopikoBackup is a lightweight, self-hosted **push backup** manager for Linux. It uses two self-contained executable shell scripts (with an embedded Python 3 standard-library runtime), GNU tar, OpenSSH and cron. No Docker, web panel or application database is required.
 
-> **Version 1.0.0 — initial, unaudited release candidate.** Local functional and security-boundary tests passed. A live two-VM OpenSSH/systemd/cron integration test is still required before deploying to production. See [TEST_REPORT.md](TEST_REPORT.md). Do not use this as your only backup.
+> **Version 1.0.1 — unaudited release candidate.** The maintainer reported a successful real-server backup on 1.0.0; this release has local regression tests, not a full live SSH/systemd/cron or independent security audit. See [TEST_REPORT.md](TEST_REPORT.md). Do not use this as your only backup.
 
 ## Features
 
@@ -17,7 +21,7 @@ TopikoBackup is a lightweight, self-hosted **push backup** manager for Linux. It
 - Automatic cron scheduling, per-profile locks, local retry queue, disk reserve and configurable bandwidth/priority.
 - Destination retention by count, age, both or neither; protected minimum age, latest archive protection, per-source quota, maximum archive size and upload rate limit.
 - Optional database dumps, age encryption, Telegram notifications, missing-backup monitoring, administrative export and safe staging restore.
-- Root-only JSON configuration, bounded rotating logs and local repair/update tools.
+- Root-only JSON configuration, bounded rotating logs, readable UTC archive names, signed GitHub release updates and rollback.
 
 ## Requirements and intended platforms
 
@@ -27,15 +31,46 @@ The scripts install core packages and enable the required services. Optional MyS
 
 ## Quick start (two terminals / two machines)
 
-### 1. Destination (backup vault)
+| Terminal A — SOURCE | Terminal B — DESTINATION |
+|---|---|
+| Machine whose files are backed up | Machine storing backup archives |
+| `source.sh` (formerly `client.sh`) | `destination.sh` (formerly `server.sh`) |
+| `sudo topiko-backup` | `sudo topiko-backup-server` |
+| Sends backups and displays its public key | Receives backups and displays its host fingerprint |
 
-Copy `server.sh` to the destination through your existing administrator channel. Keep an existing administrator SSH session open and ensure console/recovery access before changing SSH configuration.
-
-```bash
-sudo bash server.sh setup
+```mermaid
+sequenceDiagram
+    participant D as DESTINATION (Terminal B)
+    participant S as SOURCE (Terminal A)
+    Note over D: destination.sh setup / N to register now
+    D-->>S: Copy SHA256:... host fingerprint (admin verifies)
+    Note over S: source.sh setup / create profile b1
+    S-->>D: Copy whole ssh-ed25519 ... public key
+    Note over D: register b1 / SSH user tb-b1
+    Note over S: Enter destination fingerprint / test
+    S->>D: Restricted SSH backup upload
+    D-->>S: SHA256-verified receipt
 ```
 
-Choose `1` for Normal. Accept `/backups` or enter a new, empty, dedicated absolute directory with root-owned non-writable parent directories. The storage directory itself must be root-owned mode `0700`. Do not point the vault at a directory containing existing unrelated files. Accept the default cleanup time (03:00 local time). Choose `N` at “Register a source now” until you have the public key from step 2.
+**Do not mix up the two values.**
+
+| Prompt | Get the value from | What to copy |
+|---|---|---|
+| `Source ED25519 public key` (destination) | SOURCE: `sudo topiko-backup key --profile b1` | Entire one-line public key beginning `ssh-ed25519` (the trailing comment is optional). |
+| `Verified destination SSH host fingerprint` (source) | DESTINATION: `sudo topiko-backup-server fingerprint` | Only the full `SHA256:...` fingerprint, not a public-key line. |
+| `SSH username` (source) | DESTINATION registration result | `tb-b1` in this example. |
+
+If the destination script is not installed yet, obtain its fingerprint in an independently trusted admin session with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Copy the SHA256 token only, not the key length, comment or `(ED25519)`. These values are public; **never copy the source private key, a destination host private key, or an administrator's SSH credentials.**
+
+### 1. Destination (backup vault)
+
+Copy `destination.sh` to the destination through your existing administrator channel. Keep an existing administrator SSH session open and ensure console/recovery access before changing SSH configuration.
+
+```bash
+sudo bash destination.sh setup
+```
+
+Choose `1` for Normal. Accept `/backups` or enter a new, empty, dedicated absolute directory with root-owned non-writable parent directories. The storage directory itself must be root-owned mode `0700`. Do not point the vault at a directory containing existing unrelated files. Accept the default cleanup time (03:00 local time). Press Enter for `N` at “Register a source now” until you have the public key from step 2.
 
 Obtain the destination host key fingerprint directly from the destination console or a previously trusted administrator session:
 
@@ -47,13 +82,13 @@ This returns the standard ED25519 SSH host fingerprint (`SHA256:...`). A server 
 
 ### 2. Source (client)
 
-Copy `client.sh` to the source:
+Copy `source.sh` to the source:
 
 ```bash
-sudo bash client.sh setup
+sudo bash source.sh setup
 ```
 
-Choose Normal (`1`). Set the profile name, e.g. `b1`. The client prints a new **public** ED25519 key and a suggested username `tb-b1`. Keep this setup terminal open. Never share the private key.
+Choose Normal (`1`). Set the profile name, e.g. `b1`. The client prints a new **public** ED25519 key and a suggested username `tb-b1`. Keep this setup terminal open at the next question. Copy the full line starting with `ssh-ed25519` (not a SHA256 fingerprint). Never share the private key.
 
 ### 3. Register the source on the destination
 
@@ -69,7 +104,7 @@ Enter the exact source/profile name from step 2 (`b1`), accept the username `tb-
 
 Back on the source, enter the paths (one per prompt, TAB to complete, blank line to finish), backup interval, destination hostname/IP, SSH port, username and **independently verified** host fingerprint from step 1. The source pins the matching host key; a mismatch is rejected. Accept the first backup prompt after the connection test succeeds.
 
-After installation, the original downloaded `client.sh` and `server.sh` can be deleted. Installed binaries, configuration, keys and cron files are still required. A reboot does not remove them. Do not copy one client's private key to another source.
+After installation, the original downloaded `source.sh` and `destination.sh` can be deleted. Installed binaries, configuration, keys and cron files are still required. A reboot does not remove them. Do not copy one client's private key to another source.
 
 ### 5. Confirm operation
 
@@ -172,7 +207,60 @@ Backup scope is explicitly selected paths, not a bare-metal disk image. Root sel
 | `topiko-backup-server update FILE SHA256` | Verified local release update (restarts receiver) |
 | `topiko-backup-server uninstall` | Disable service/cron/keys, preserve vault and restricted accounts |
 
-Both support `--help` and `--version`. Most administration commands require root. Updates are **local-file based**, not automatic GitHub downloads; obtain a trusted release and compare the SHA256 through an independently trusted channel. A checksum distributed only alongside the same untrusted file is not proof of authenticity. A previous executable is retained as `.previous`. No remote auto-update URL is embedded because the GitHub repository has not yet been created.
+Both support `--help` and `--version`. Most administration commands require root. The installed command names and configuration paths have not changed.
+
+## Upgrade from 1.0.0 (no reinstall)
+
+Download the new release files to a trusted administrator machine and independently verify their checksums. Copy the correct file to each server. First upgrade the destination when no backup is in progress, then the source. Use the existing **local update** command (1.0.0 supports it) and the actual 64-character hash from a trusted copy of `SHA256SUMS`:
+
+```bash
+# DESTINATION only
+sudo topiko-backup-server update /root/destination.sh DESTINATION_SHA256
+sudo topiko-backup-server --version
+# SOURCE only
+sudo topiko-backup update /root/source.sh SOURCE_SHA256
+sudo topiko-backup --version
+sudo topiko-backup test --profile b1
+```
+
+Do not run setup again for an already installed instance. The existing profiles, keys, vault, cron, logs and old archive filenames remain valid. Inspect status and verify stored files after upgrading. The receiver is restarted during its update. Keep an independent backup and console access.
+
+## GitHub updates and rollback (1.0.1+)
+
+Both managers check the public `taiko-ir/topiko-backup` Releases API about once every 24 hours while their scheduled dispatcher/monitor is active. The cached notification appears in the menu. The checker considers numeric `vX.Y.Z` releases among the 30 most recent published releases, including explicitly marked pre-releases. No automatic installation occurs. The check sends only a standard public HTTP request (version in User-Agent); it does not transmit backup content, hostnames, keys, or configuration.
+
+Source menu **13** / destination menu **11**: Updates / rollback. CLI equivalents (substitute `topiko-backup-server` on the destination):
+
+| Command | Purpose |
+|---|---|
+| `sudo topiko-backup check-updates` | Check now |
+| `sudo topiko-backup trust-release-key /root/topiko-release.pub` | Enroll independently verified maintainer public signing key |
+| `sudo topiko-backup update-github` | Check, ask confirmation, verify and install |
+| `sudo topiko-backup update FILE SHA256` | Manual local update with independently trusted hash |
+| `sudo topiko-backup rollback` | Restore previous installed executable after confirmation |
+
+GitHub installation is **fail-closed**: signed `SHA256SUMS`, `SHA256SUMS.sig`, and correct-role script asset must exist; a separately trusted ED25519 public signing key must be enrolled. The script SHA256, embedded role/version and syntax are checked; a downgrade is refused. OpenSSH must support `ssh-keygen -Y verify`. The maintainer's release-signing key is separate from both backup authentication and destination host keys. No signing key is bundled in this release; the maintainer must generate and distribute the public key/fingerprint over a trusted channel. The first 1.0.0 → 1.0.1 update remains manual.
+
+The previous binary is retained as `.previous`. Rollback preserves configuration, not arbitrary future schema changes. Rolling the destination back to 1.0.0 through this menu verifies and renames new archives into the original long naming scheme before starting the old receiver. Do not manually replace the destination binary with 1.0.0 while new-style archives exist; that version cannot recognize them. If a rollback fails, inspect the logs and retain the metadata. This is not a full transactional recovery of system configuration.
+
+### Publish a signed release (maintainer only)
+
+On your own trusted workstation, generate a dedicated passphrase-protected release signing key once. Keep the private key offline or securely backed up; do not upload it, or copy it to backup servers.
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/topiko-release-signing -C topiko-release
+ssh-keygen -lf ~/.ssh/topiko-release-signing.pub
+# In the release folder, after ALL script changes:
+sha256sum source.sh destination.sh > SHA256SUMS
+ssh-keygen -Y sign -f ~/.ssh/topiko-release-signing -n topiko-backup-release SHA256SUMS
+```
+
+Attach `source.sh`, `destination.sh`, `SHA256SUMS`, `SHA256SUMS.sig` and the optional ZIP to the GitHub Release tagged `v1.0.1` (future releases use their matching version). Share the public key (e.g. `topiko-release.pub`) and its fingerprint independently; administrators enroll that key once using the command above. Never enroll a replacement key blindly from a potentially compromised release. A signature made with an unknown key, an unsigned manifest, or a mismatch will not install. GitHub commit signing is not a substitute for this asset signature. Do not publish private keys, live configs, Telegram tokens, or real backups.
+
+## Archive filenames and metadata
+
+New archives on a 1.0.1 destination look like `2026-12-03_00-30-00Z_8a7b6c5d4e3f.tar.zst`. The parent directory identifies the source, `Z` denotes UTC, and the final short suffix prevents collisions. The root-owned hidden `.meta-<archive>.json` sidecar records the full job ID, SHA256, size and format. Keep it alongside the archive when moving an entire vault. Existing 1.0.0 long filenames are recognized without migration. The `list`, `verify`, `export` and retention operations handle both formats. Missing or inconsistent metadata causes an error instead of silently ignoring the archive. Do not manually rename archives or remove sidecars. Exported standalone recovery files do not require a sidecar to restore.
+
 
 ## Databases and encryption
 
@@ -200,11 +288,11 @@ sudo topiko-backup-server export b1 EXACT_FILENAME /root/recovery.tar.zst
 For a safe staging restore on a separate trusted Linux system with the client script available:
 
 ```bash
-sudo bash client.sh restore /root/recovery.tar.zst /root/restore-staging
+sudo bash source.sh restore /root/recovery.tar.zst /root/restore-staging
 # Optional select only a relative member/prefix (e.g. etc/openvpn):
-sudo bash client.sh restore /root/recovery.tar.zst /root/restore-selected --member etc/openvpn
+sudo bash source.sh restore /root/recovery.tar.zst /root/restore-selected --member etc/openvpn
 # Encrypted file (on the recovery machine only):
-sudo bash client.sh restore /root/recovery.tar.zst.age /root/restore-encrypted --identity /root/recovery-key.txt
+sudo bash source.sh restore /root/recovery.tar.zst.age /root/restore-encrypted --identity /root/recovery-key.txt
 ```
 
 The target must be a new root-owned directory with safe parents. Safe staging extracts regular files and directories only; symlinks, hardlinks, special devices and privileged metadata are not applied. Review staged data before transferring files to a service. To perform a full-fidelity restore of trusted data, inspect the archive and use distribution-specific GNU tar and database restore procedures in an isolated recovery environment; never automatically extract a potentially malicious source archive as root over a live filesystem. A SHA256 match alone does not prove a backup is logically correct or free of malware.
@@ -258,7 +346,7 @@ After preparing the destination, you may use JSON-based configuration. Example s
 ```
 
 ```bash
-sudo bash server.sh init --storage /backups --cleanup 03:00
+sudo bash destination.sh init --storage /backups --cleanup 03:00
 sudo topiko-backup-server register --file /root/source.json
 ```
 
@@ -278,7 +366,7 @@ Client configuration example (the independently verified host fingerprint must b
 }
 ```
 
-Generate the profile's public key first (requires OpenSSH client installed): `sudo bash client.sh key --profile b1`. Register it at the destination, then run `sudo bash client.sh configure /root/client.json`. Use `--skip-packages` with setup/configure/init only if you have already installed all requirements. The destination will not accept an unregistered key; the client pins the host before saving the configuration.
+Generate the profile's public key first (requires OpenSSH client installed): `sudo bash source.sh key --profile b1`. Register it at the destination, then run `sudo bash source.sh configure /root/client.json`. Use `--skip-packages` with setup/configure/init only if you have already installed all requirements. The destination will not accept an unregistered key; the client pins the host before saving the configuration.
 
 ## Installed paths
 
@@ -298,4 +386,4 @@ Logs rotate at approximately 10 MiB, keeping 5 compressed versions. Keep configu
 
 ## License
 
-MIT — Topiko. No developer telemetry. Optional Telegram alerts are sent only when configured.
+MIT — Topiko. No developer telemetry. Public GitHub version checks and optional Telegram alerts are the only program-managed external requests beyond configured SSH backups and package setup.
