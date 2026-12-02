@@ -1,0 +1,23 @@
+# Never commit credentials, runtime settings or archives.
+*.key
+*.pem
+id_ed25519*
+known_hosts*
+recovery-key.txt
+*.agekey
+*.tar
+*.tar.gz
+*.tar.zst
+*.tar.bz2
+*.tar.xz
+*.age
+*.sqlite3
+*.sql
+*.log
+.env
+config.json
+client.json
+source.json
+__pycache__/
+*.pyc
+*.previous
