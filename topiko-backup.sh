@@ -1,7 +1,7 @@
 #!/bin/sh
 # TOPIKO_ROLE=client
 # TOPIKO_ROLE=server
-# TopikoBackup 1.0.2 | MIT | Topiko
+# TopikoBackup 1.1.0 | MIT | Topiko
 # Single-file POSIX-shell entry point + embedded Python standard-library runtime.
 # Signed release updates require explicit administrator approval.
 set -eu
@@ -30,7 +30,7 @@ exec "$PYTHON" -I -c 'import sys; p=sys.argv[1]; b=open(p,"rb").read(); marker=b
 : <<'__TOPIKO_PY__'
 import os, sys, pathlib, fcntl, stat, tempfile
 from pathlib import Path
-VERSION='1.0.2'
+VERSION='1.1.0'
 ROLE_FILE=Path('/etc/topiko-backup.role')
 SOURCE_BIN=Path('/usr/local/sbin/topiko-backup')
 DEST_BIN=Path('/usr/local/sbin/topiko-backup-server')
@@ -119,7 +119,7 @@ SOURCE_RUNTIME=r"""
 import urllib.error
 import os, sys, re, json, time, stat, shutil, pathlib, tempfile, subprocess, hashlib, fcntl, contextlib, datetime, socket, argparse, threading, uuid, base64, ipaddress, urllib.request, urllib.parse, getpass, tarfile, signal, shlex, struct
 from pathlib import Path
-VERSION='1.0.2'
+VERSION='1.1.0'
 SCRIPT=Path(sys.argv[1]).resolve()
 ARGS=sys.argv[2:]
 ROLE='client'
@@ -148,7 +148,7 @@ def print(*args, **kw):
         if u.startswith(('ERROR:', 'INVALID:', 'FAILED:', 'CONNECTION TEST FAILED', 'TOPIKOBACKUP FAILED')): color='31;1'
         elif u.startswith(('OK:', 'SUCCESS:', 'TOPIKOBACKUP SUCCESS', 'REGISTERED:', 'CONFIGURATION SAVED', 'EXPORTED AND VERIFIED', 'ALL STORED CHECKSUMS VERIFIED')): color='32;1'
         elif u.startswith(('WARNING:', 'UPDATE AVAILABLE:', 'A VALUE IS REQUIRED', 'UNINSTALL WARNING')): color='33;1'
-        elif u.startswith(('[1/3', '[2/3', '[3/3', '[INFO]')): color='36;1'
+        elif u.startswith(('[1/3', '[2/3', '[3/3', '[INFO]', 'INFO:')): color='36;1'
     if color:
         sep=kw.pop('sep',' '); builtins.print('\033['+color+'m'+sep.join(map(str,args))+'\033[0m',**kw)
     else: builtins.print(*args,**kw)
@@ -310,12 +310,25 @@ def notify(cfg,msg):
     try: telegram_api(cfg['token'],'sendMessage',{'chat_id':cfg['chat'],'text':msg[:3900]})
     except Exception: log('Telegram notification failed (details suppressed).')
 
-def telegram_prompt(old=None):
+def telegram_prompt(old=None, candidates=(), destination=False):
     old=old or {}
-    if not yn('Telegram notifications',bool(old.get('token'))): return {}
-    token=ask('Bot token'+(' (Enter to keep current)' if old.get('token') else ''),secret=True,blank=bool(old.get('token')))
-    token=token or old['token']; chat=ask('Chat ID',old.get('chat'))
-    cfg=validate_telegram({'token':token,'chat':chat,'success':yn('Notify successful backups',old.get('success',False))})
+    if not yn('Telegram notifications (optional)',bool(old.get('token'))): return {}
+    reused=False
+    if not old.get('token'):
+        for name, cfg in candidates:
+            if not cfg.get('token'): continue
+            try:
+                bot=telegram_api(cfg['token'],'getMe'); user=bot.get('username','')
+                if not re.fullmatch(r'[A-Za-z0-9_]{5,32}',user): user='unknown'
+            except Exception: user='unverified (network or token issue)'
+            print('Existing Telegram settings on THIS machine: '+name+' | Bot: @'+user+' | Chat ID: '+cfg['chat']+' | Token: [hidden]')
+            if yn('Reuse these credentials',False):
+                old=dict(cfg,success=False); reused=True; break
+    if reused: token=old['token']; chat=old['chat']
+    else:
+        token=ask('Bot token'+(' (Enter to keep current)' if old.get('token') else ''),secret=True,blank=bool(old.get('token')))
+        token=token or old['token']; chat=ask('Chat ID',old.get('chat'))
+    cfg=validate_telegram({'token':token,'chat':chat,'success':yn('Notify successful receipt as well (may duplicate SOURCE messages)' if destination else 'Notify successful backups',old.get('success',False))})
     while True:
         try:
             if telegram_test(cfg): break
@@ -526,6 +539,7 @@ def rollback_local():
     data=previous.read_bytes(); validate_executable(data)
     print('Rollback to',script_version(data))
     if not yn('Restore previous executable',False): return False
+    if version_tuple(script_version(data))<(1,1,0): stop_heartbeat()
     atomic(BIN,data,0o755); print('OK: Previous executable restored; configuration retained.'); return True
 
 def update_menu():
@@ -653,9 +667,13 @@ def pin_destination(name,d):
 def dest_prompt(name,old=None):
     old=old or {}; h=ask('Destination IP / hostname',old.get('host'),host); port=num('SSH port',old.get('port',22),1,65535)
     user=ask('SSH username',old.get('user',default_user(name)),username)
-    print('\n[DESTINATION terminal] Run: sudo topiko-backup-server fingerprint')
-    print('If not installed: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub')
-    print('Copy ONLY SHA256:... from the DESTINATION, not the source ssh-ed25519 key.')
+    header('SSH HOST FINGERPRINT | switch to DESTINATION terminal')
+    print('ON DESTINATION (the machine storing backups), run:')
+    print('    sudo topiko-backup fingerprint')
+    print('If not installed there, run:')
+    print('    ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub')
+    print('COPY ONLY the SHA256:... value (not the whole ssh-keygen line).')
+    print('RETURN TO THIS SOURCE terminal and paste that value below.')
     fp=ask('Verified destination SSH host fingerprint (SHA256:...)',old.get('fingerprint'),fp_validate)
     return dict(host=h,port=port,user=user,fingerprint=fp)
 def prompt_config(name,advanced,old=None):
@@ -690,8 +708,10 @@ def prompt_config(name,advanced,old=None):
         if c['keep_local']: c['local_days']=num('Local backup retention days',c['local_days'],1,3650)
         c['failed_hours']=num('Failed backup retention hours',c['failed_hours'],1,720)
         c['temp_dir']=ask('Temporary directory',c['temp_dir'],lambda v:validate_path(v,False)); c['min_free']=num('Minimum free disk percent',c['min_free'],1,90)
-        c['telegram']=telegram_prompt(c['telegram']); c['verify_archive']=yn('Verify archive before sending',c['verify_archive'])
+        c['telegram']=telegram_prompt(c['telegram'],[(x,get_profile(x)['telegram']) for x in names() if x!=name]); c['verify_archive']=yn('Verify archive before sending',c['verify_archive'])
         c['cron']=ask('Five-field cron expression (calendar schedule, not elapsed interval)',c['cron'] or '0 * * * *',cron_expr) if yn('Use custom cron schedule',bool(c['cron'])) else ''
+    else:
+        c['telegram']=telegram_prompt(c['telegram'],[(x,get_profile(x)['telegram']) for x in names() if x!=name])
     return config_validate(c)
 def check_tools(c):
     tools=['ssh','ssh-keygen','ssh-keyscan','tar']
@@ -702,6 +722,50 @@ def check_tools(c):
         if d['type']=='postgresql': tools += ['pg_dump','pg_dumpall','runuser']
     missing=[t for t in tools if not exists(t)]
     if missing: raise Error('Missing tools: '+', '.join(missing)+'. Install the matching distribution packages and retry.')
+HB_UNIT='topiko-backup-heartbeat.service'
+HB_TIMER='topiko-backup-heartbeat.timer'
+HB_DIR=Path('/etc/systemd/system')
+HB_SERVICE_TEXT='''[Unit]
+Description=TopikoBackup source status heartbeat (no incoming connections)
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/topiko-backup heartbeat
+TimeoutStartSec=900
+UMask=0077
+'''
+HB_TIMER_TEXT='''[Unit]
+Description=TopikoBackup independent source heartbeat
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=5min
+AccuracySec=15s
+[Install]
+WantedBy=timers.target
+'''
+def heartbeat_timer(kick=False):
+    # Independent of the backup cron. Only root-owned fixed unit files are installed.
+    with lock(STATE/'heartbeat-install.lock'):
+        changed=False
+        for name,text in ((HB_UNIT,HB_SERVICE_TEXT),(HB_TIMER,HB_TIMER_TEXT)):
+            p=HB_DIR/name
+            if p.is_symlink() or (p.exists() and (p.stat().st_uid!=0 or not p.is_file())): raise Error('Unsafe heartbeat unit path: '+str(p))
+            if not p.exists() or p.read_text()!=text:
+                if p.exists(): raise Error('Unexpected heartbeat unit contents: '+str(p))
+                atomic(p,text,0o644); changed=True
+        if changed: run(['systemctl','daemon-reload'])
+        if changed or subprocess.run(['systemctl','is-active','--quiet',HB_TIMER]).returncode:
+            run(['systemctl','enable','--now',HB_TIMER])
+        if kick: run(['systemctl','start','--no-block',HB_UNIT])
+
+def stop_heartbeat():
+    for name,text in ((HB_UNIT,HB_SERVICE_TEXT),(HB_TIMER,HB_TIMER_TEXT)):
+        p=HB_DIR/name
+        if p.is_symlink() or (p.exists() and (not p.is_file() or p.read_text()!=text)): raise Error('Unexpected heartbeat unit; review manually: '+str(p))
+    if (HB_DIR/HB_TIMER).exists(): run(['systemctl','disable','--now',HB_TIMER])
+    if (HB_DIR/HB_UNIT).exists(): run(['systemctl','stop',HB_UNIT])
+    for name in (HB_TIMER,HB_UNIT): (HB_DIR/name).unlink(missing_ok=True)
+    run(['systemctl','daemon-reload'])
+
 def cron_write():
     lines=['# Managed by TopikoBackup; do not edit.','SHELL=/bin/sh','PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin','* * * * * root '+str(BIN)+' tick >/dev/null 2>&1']
     for n in names():
@@ -715,17 +779,19 @@ def install_config(c,pin=True):
     with lock(STATE/'config.lock'):
         with lock(state_dir(n)/'run.lock',False): save(pdir(n)/'config.json',c)
         cron_write()
+    try: heartbeat_timer(kick=True)
+    except Exception as e: print('WARNING: Configuration saved, but heartbeat timer setup failed:',e); log('Heartbeat timer setup failed: '+str(e))
 
 def ssh_cmd(n,d,c):
     kh=pin_destination(n,d)
     return ['ssh','-F','/dev/null','-T','-p',str(d['port']),'-l',d['user'],'-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','IdentityAgent=none','-o','IdentityFile='+str(key_path(n)),'-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile='+str(kh),'-o','GlobalKnownHostsFile=/dev/null','-o','HostKeyAlgorithms=ssh-ed25519','-o','ClearAllForwardings=yes','-o','ForwardAgent=no','-o','PasswordAuthentication=no','-o','KbdInteractiveAuthentication=no','-o','ConnectTimeout='+str(c['ssh_timeout']),'-o','ServerAliveInterval=15','-o','ServerAliveCountMax=3','--',d['host'],PROTOCOL]
-def exchange(c,d,meta=None,payload=None):
+def exchange(c,d,meta=None,payload=None,report=None):
     cmd=ssh_cmd(c['name'],d,c)
     with tempfile.TemporaryFile() as err:
         p=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=err,start_new_session=True)
-        timer=threading.Timer(c['job_timeout'] if meta else 60,p.kill); timer.daemon=True; timer.start()
+        timer=threading.Timer(c['job_timeout'] if meta else (25 if report is not None else 60),p.kill); timer.daemon=True; timer.start()
         try:
-            send_line(p.stdin,meta or {'op':'ping','version':1}); reply=json_line(p.stdout)
+            send_line(p.stdin,meta or dict({'op':'ping','version':1},**({'monitor':report} if report is not None else {}))); reply=json_line(p.stdout)
             if reply.get('status')=='ready' and meta:
                 with open(payload,'rb') as f: copy_exact(f,p.stdin,meta['size'],c['speed_kib']*1024)
                 p.stdin.close(); reply=json_line(p.stdout)
@@ -742,9 +808,82 @@ def exchange(c,d,meta=None,payload=None):
             if p.poll() is None: p.kill(); p.wait()
             for f in (p.stdin,p.stdout):
                 if not f.closed: f.close()
+def cron_values(field,lo,hi):
+    values=set()
+    for part in field.split(','):
+        base,_,step=part.partition('/'); step=int(step or '1')
+        if base=='*': a,b=lo,hi
+        elif '-' in base: a,b=map(int,base.split('-'))
+        else: a=b=int(base)
+        values.update(range(a,b+1,step))
+    return values
+
+def next_cron(expr,at):
+    # Numeric Vixie cron, local timezone. DST handling remains approximate (cron daemon is authoritative).
+    fields=cron_expr(expr).split(); minute,hour,dom,month,dow=[cron_values(f,*r) for f,r in zip(fields,[(0,59),(0,23),(1,31),(1,12),(0,7)])]
+    if 7 in dow: dow.add(0)
+    today=datetime.datetime.fromtimestamp(at).date()
+    for offset in range(366*8):
+        day=today+datetime.timedelta(days=offset)
+        if day.month not in month: continue
+        dm=day.day in dom; dw=(day.weekday()+1)%7 in dow
+        if not ((dm and dw) if fields[2].startswith('*') or fields[4].startswith('*') else (dm or dw)): continue
+        times=[]
+        for h in sorted(hour):
+            for m in sorted(minute):
+                for dstflag in (-1,0,1):
+                    try: t=time.mktime((day.year,day.month,day.day,h,m,0,-1,-1,dstflag))
+                    except (OverflowError,ValueError,OSError): continue
+                    if t>at and time.localtime(t)[:5]==(day.year,day.month,day.day,h,m): times.append(t)
+        if times: return min(times)
+    return None
+
+def monitor_report(c):
+    p=state_dir(c['name'])/'state.json'; st=load(p) if p.exists() else {}; t=time.time()
+    if c['cron']:
+        due=next_cron(c['cron'],t); delay=None if due is None else max(0,int(due-t))
+    else: delay=max(0,min(c['interval']*60,int(st.get('last_attempt',0)+c['interval']*60-t)))
+    svc='cron' if exists('apt-get') else 'crond'
+    cron_ok=subprocess.run(['systemctl','is-active','--quiet',svc],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+    # Report only simple diagnostic state, never paths, keys or tokens.
+    return {'interval':c['interval'],'cron':c['cron'],'enabled':c['enabled'],'next_in':delay,'cron_ok':cron_ok,'state':st.get('status') if st.get('status') in ('running','success','failed','idle') else 'unknown','release':VERSION}
+
+def send_heartbeat(c,d,report):
+    r=exchange(c,d,report=report)
+    if r.get('monitor')=='rate-limited':
+        return 'recent'
+    return r.get('monitor')=='ok'
+
+def heartbeat(profile=None):
+    import concurrent.futures
+    jobs=[]; failures=0
+    for n in ([profile] if profile else names()):
+        try:
+            c=get_profile(n); report=monitor_report(c)
+            jobs.extend((c,d,report) for d in c['destinations'])
+        except Exception as e: log(n+' heartbeat preparation failed: '+str(e)); failures+=1
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        futures={pool.submit(send_heartbeat,c,d,r):(c['name'],d['host']) for c,d,r in jobs}
+        for f in concurrent.futures.as_completed(futures):
+            n,h=futures[f]
+            try:
+                result=f.result()
+                if result=='recent': print('INFO: Recent heartbeat already received; next timer will refresh | '+n+' -> '+h)
+                elif result: print('OK: Heartbeat / schedule synced | '+n+' -> '+h)
+                else: print('WARNING: Legacy destination does not acknowledge monitoring | '+n+' -> '+h)
+            except Exception as e:
+                failures+=1; log(n+' heartbeat to '+h+' failed: '+str(e)); print('WARNING: Heartbeat failed | '+n+' -> '+h+' | '+str(e))
+    return failures
+
 def test(c):
     for d in c['destinations']:
         r=exchange(c,d); print('OK:',d['user']+'@'+d['host'],r.get('source',''))
+        try:
+            result=send_heartbeat(c,d,monitor_report(c))
+            if result=='recent': print('INFO: Recent heartbeat already received; next timer will refresh the schedule.')
+            elif result: print('OK: Schedule synchronized with DESTINATION.')
+            else: print('WARNING: Destination is older; backup works, monitoring is not synchronized.')
+        except Exception as e: print('WARNING: Backup connection works, but monitoring sync failed:',e)
 
 def free_budget(p,percent):
     u=shutil.disk_usage(p); return max(0,u.free-u.total*percent//100)
@@ -901,13 +1040,18 @@ def setup(args,edit=False):
     private_dir(PROFILES); header('SOURCE SETUP | machine whose data is backed up'); advanced=menu_mode(); n=ask('Backup/profile name',getattr(args,'profile',None) or default_id(),ident)
     old=get_profile(n) if n in names() else None
     if old and not yn('Edit existing profile',True): return
-    print('\n[1/3 SOURCE] Copy the ENTIRE public key line below (starts ssh-ed25519):\n'+ensure_key(n))
-    print('[2/3 DESTINATION] In a second terminal run: sudo topiko-backup-server register')
-    print('If not installed yet: sudo bash topiko-backup.sh setup -- choose DESTINATION, then register.')
-    print('Source name:',n,'| Suggested destination SSH user:',default_user(n))
-    print('Paste the public key into Source ED25519 public key. Never copy id_ed25519 (private).')
-    print('[3/3 SOURCE] Return here, finish settings and enter destination SHA256 fingerprint when asked.')
-    print('Tip: public key can be shown again on this SOURCE: sudo topiko-backup key --profile '+n)
+    header('STEP 1 | SOURCE authentication public key')
+    print('COPY this complete line (public key only):\n\n'+ensure_key(n)+'\n')
+    print('To display it again ON SOURCE, run in another terminal:')
+    print('    sudo topiko-backup key --profile '+n)
+    header('STEP 2 | switch to DESTINATION terminal')
+    print('ON DESTINATION, run:')
+    print('    sudo topiko-backup register')
+    print('If not installed: sudo bash topiko-backup.sh setup --role destination')
+    print('Source name: '+n+' | Suggested SSH user: '+default_user(n))
+    print('Paste the entire ssh-ed25519 public key when asked. Never copy a private key.')
+    header('STEP 3 | return to THIS SOURCE terminal')
+    print('Continue below. The destination host fingerprint is a DIFFERENT value.')
     c=prompt_config(n,advanced,old)
     if c['age_recipient'] and not exists('age') and yn('Install age using package manager',True): packages(['age'])
     install_config(c); print('Configuration saved. Automatic schedule installed.')
@@ -944,7 +1088,7 @@ def repair():
         if not key_path(n).exists(): raise Error('Private key missing for '+n+'; generate a new key and re-register it on the destination.')
         ensure_key(n); secure_path(c['temp_dir']); state_dir(n)
         for d in c['destinations']: pin_destination(n,d)
-    cron_write(); print('Local installation repaired. Run test to validate each remote endpoint.')
+    cron_write(); heartbeat_timer(kick=True); print('Local installation repaired. Run test to validate each remote endpoint.')
 def restore(args):
     # Deliberately safe staging restore: only regular files/directories, no links/devices/ownership changes.
     archive_path=Path(args.archive).resolve(); target=Path(args.target)
@@ -1029,11 +1173,11 @@ def uninstall():
     if preserved: print('OK: Local and pending archives preserved at '+str(preserved))
     else: print('[INFO] No retained local or pending archives found.')
     print('[INFO] Remote backup archives are not touched. Custom temporary directories outside managed state are not deleted.')
-    remove_common(); return True
+    stop_heartbeat(); remove_common(); return True
 
 def menu():
     while True:
-        header('SOURCE MANAGER | sends backups'); status(); update_notice(); print('1 Run backup now (manual)\n2 Edit files and directories to back up\n3 Edit automatic backup schedule\n4 Edit destination SSH settings\n5 Advanced profile settings\n6 Backup status and logs\n7 Test destination SSH connection\n8 Add a new backup profile\n9 Enable / disable automatic backup for a profile\n10 Diagnose & repair installation\n11 Retry failed / pending uploads\n12 Restore archive to a separate directory\n13 Check updates / rollback\n14 Complete uninstall (preserve archives)\n15 Test Telegram notification\n16 Show SOURCE public SSH key\n0 Exit')
+        header('SOURCE MANAGER | sends backups'); status(); update_notice(); print('1 Run backup now (manual)\n2 Edit files and directories to back up\n3 Edit automatic backup schedule\n4 Edit destination SSH settings\n5 Advanced profile settings\n6 Backup status and logs\n7 Test destination SSH connection\n8 Add a new backup profile\n9 Enable / disable automatic backup for a profile\n10 Diagnose & repair installation\n11 Retry failed / pending uploads\n12 Restore archive to a separate directory\n13 Check updates / rollback\n14 Complete uninstall (preserve archives)\n15 Test Telegram notification\n16 Show SOURCE public SSH key\n17 Sync schedule / send heartbeat now\n18 Show command help\n0 Exit')
         opt=ask('Select option','0')
         try:
             if opt=='0': return
@@ -1056,21 +1200,24 @@ def menu():
             elif opt=='15':
                 n=select_profile(); telegram_test(get_profile(n)['telegram'],n)
             elif opt=='16': print(ensure_key(select_profile()))
+            elif opt=='17': heartbeat(select_profile())
+            elif opt=='18': run([str(BIN),'--help'])
             else: print('Invalid option.')
         except Exception as e: downgrade_lifecycle(); print('ERROR:',e); log('Menu: '+str(e))
 def main():
     ap=argparse.ArgumentParser(prog='topiko-backup',description='TopikoBackup SOURCE manager (sends backups)'); ap.add_argument('--version',action='version',version=VERSION); sp=ap.add_subparsers(dest='cmd')
-    s=sp.add_parser('setup'); s.add_argument('--skip-packages',action='store_true'); s.add_argument('--profile')
-    for x in ('run','retry','test','config','enable','disable','key','export-config','telegram-test'):
-        p=sp.add_parser(x); p.add_argument('--profile')
+    s=sp.add_parser('setup',help='Install or configure this machine'); s.add_argument('--skip-packages',action='store_true'); s.add_argument('--profile')
+    descriptions={'run':'Create and upload a backup now','retry':'Retry pending uploads','test':'Test destination SSH and sync schedule','config':'Edit advanced profile settings','enable':'Resume scheduled backup','disable':'Pause scheduled backup','key':'Print SOURCE authentication public key','export-config':'Export configuration without Telegram credentials','telegram-test':'Test Telegram delivery','heartbeat':'Send status / schedule to destination now'}
+    for x in descriptions:
+        p=sp.add_parser(x,help=descriptions[x]); p.add_argument('--profile')
         if x=='run': p.add_argument('--scheduled',action='store_true',help=argparse.SUPPRESS)
     p=sp.add_parser('configure',help='Noninteractive JSON profile install'); p.add_argument('file'); p.add_argument('--skip-packages',action='store_true')
-    p=sp.add_parser('update'); p.add_argument('file'); p.add_argument('sha256')
-    p=sp.add_parser('check-updates'); p.add_argument('--quiet',action='store_true')
-    p=sp.add_parser('trust-release-key'); p.add_argument('file')
-    sp.add_parser('update-github'); sp.add_parser('rollback')
-    p=sp.add_parser('restore'); p.add_argument('archive'); p.add_argument('target'); p.add_argument('--identity'); p.add_argument('--member',action='append',default=[])
-    for x in ('status','logs','repair','tick','uninstall'): sp.add_parser(x)
+    p=sp.add_parser('update',help='Install a local file with independently trusted SHA256'); p.add_argument('file'); p.add_argument('sha256')
+    p=sp.add_parser('check-updates',help='Check GitHub for newer release'); p.add_argument('--quiet',action='store_true')
+    p=sp.add_parser('trust-release-key',help='Enroll release public key (advanced recovery)'); p.add_argument('file')
+    sp.add_parser('update-github',help='Install signed GitHub release after confirmation'); sp.add_parser('rollback',help='Restore previous executable')
+    p=sp.add_parser('restore',help='Restore local archive into a separate directory'); p.add_argument('archive'); p.add_argument('target'); p.add_argument('--identity'); p.add_argument('--member',action='append',default=[])
+    for x,h in {'status':'Show source profile status','logs':'Show recent logs','repair':'Repair installation and start heartbeat timer','tick':'Internal Cron dispatcher','uninstall':'Remove program and configuration; preserve archives'}.items(): sp.add_parser(x,help=h)
     a=ap.parse_args(ARGS); require_root(); os.umask(0o077)
     if a.cmd is None:
         if not BIN.exists() or not names(): setup(argparse.Namespace(skip_packages=False,profile=None))
@@ -1078,6 +1225,8 @@ def main():
     elif a.cmd=='setup': setup(a)
     elif a.cmd=='configure': install_base(a.skip_packages); private_dir(PROFILES); install_config(config_validate(load(a.file))); print('Public key:',ensure_key(load(a.file)['name']))
     elif a.cmd=='tick':
+        try: heartbeat_timer()
+        except Exception as e: log('Heartbeat timer setup failed: '+str(e))
         background_check()
         # Cron dispatcher supports any positive minute interval, without modulo-hour surprises.
         for n in names():
@@ -1088,6 +1237,11 @@ def main():
                     if time.time()-s.get('last_attempt',0)>=c['interval']*60:
                         subprocess.Popen([str(BIN),'run','--scheduled','--profile',n],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
             except Exception as e: log('Dispatcher '+n+': '+str(e))
+    elif a.cmd=='heartbeat':
+        if a.profile: select_profile(a.profile)
+        try: heartbeat_timer()
+        except Exception as e: print('WARNING: Cannot ensure periodic heartbeat timer:',e); log('Heartbeat timer setup failed: '+str(e))
+        return 1 if heartbeat(a.profile) else 0
     elif a.cmd in ('run','retry','test','config','enable','disable','key','export-config','telegram-test'):
         n=select_profile(a.profile) if a.cmd!='key' or (not a.profile and names()) else ident(a.profile or default_id())
         if a.cmd=='key': print(ensure_key(n))
@@ -1129,7 +1283,7 @@ DESTINATION_RUNTIME=r"""
 import urllib.error
 import os, sys, re, json, time, stat, shutil, pathlib, tempfile, subprocess, hashlib, fcntl, contextlib, datetime, socket, argparse, threading, uuid, base64, ipaddress, urllib.request, urllib.parse, getpass, tarfile, signal, shlex, struct
 from pathlib import Path
-VERSION='1.0.2'
+VERSION='1.1.0'
 SCRIPT=Path(sys.argv[1]).resolve()
 ARGS=sys.argv[2:]
 ROLE='server'
@@ -1158,7 +1312,7 @@ def print(*args, **kw):
         if u.startswith(('ERROR:', 'INVALID:', 'FAILED:', 'CONNECTION TEST FAILED', 'TOPIKOBACKUP FAILED')): color='31;1'
         elif u.startswith(('OK:', 'SUCCESS:', 'TOPIKOBACKUP SUCCESS', 'REGISTERED:', 'CONFIGURATION SAVED', 'EXPORTED AND VERIFIED', 'ALL STORED CHECKSUMS VERIFIED')): color='32;1'
         elif u.startswith(('WARNING:', 'UPDATE AVAILABLE:', 'A VALUE IS REQUIRED', 'UNINSTALL WARNING')): color='33;1'
-        elif u.startswith(('[1/3', '[2/3', '[3/3', '[INFO]')): color='36;1'
+        elif u.startswith(('[1/3', '[2/3', '[3/3', '[INFO]', 'INFO:')): color='36;1'
     if color:
         sep=kw.pop('sep',' '); builtins.print('\033['+color+'m'+sep.join(map(str,args))+'\033[0m',**kw)
     else: builtins.print(*args,**kw)
@@ -1316,16 +1470,29 @@ def telegram_test(cfg,label=''):
     print('OK: Telegram accepted the test message. Check the target chat.'); return True
 
 def notify(cfg,msg):
-    if not cfg or not cfg.get('token'): return
-    try: telegram_api(cfg['token'],'sendMessage',{'chat_id':cfg['chat'],'text':msg[:3900]})
-    except Exception: log('Telegram notification failed (details suppressed).')
+    if not cfg or not cfg.get('token'): return True
+    try: telegram_api(cfg['token'],'sendMessage',{'chat_id':cfg['chat'],'text':msg[:3900]}); return True
+    except Exception: log('Telegram notification failed (details suppressed).'); return False
 
-def telegram_prompt(old=None):
+def telegram_prompt(old=None, candidates=(), destination=False):
     old=old or {}
-    if not yn('Telegram notifications',bool(old.get('token'))): return {}
-    token=ask('Bot token'+(' (Enter to keep current)' if old.get('token') else ''),secret=True,blank=bool(old.get('token')))
-    token=token or old['token']; chat=ask('Chat ID',old.get('chat'))
-    cfg=validate_telegram({'token':token,'chat':chat,'success':yn('Notify successful backups',old.get('success',False))})
+    if not yn('Telegram notifications (optional)',bool(old.get('token'))): return {}
+    reused=False
+    if not old.get('token'):
+        for name, cfg in candidates:
+            if not cfg.get('token'): continue
+            try:
+                bot=telegram_api(cfg['token'],'getMe'); user=bot.get('username','')
+                if not re.fullmatch(r'[A-Za-z0-9_]{5,32}',user): user='unknown'
+            except Exception: user='unverified (network or token issue)'
+            print('Existing Telegram settings on THIS machine: '+name+' | Bot: @'+user+' | Chat ID: '+cfg['chat']+' | Token: [hidden]')
+            if yn('Reuse these credentials',False):
+                old=dict(cfg,success=False); reused=True; break
+    if reused: token=old['token']; chat=old['chat']
+    else:
+        token=ask('Bot token'+(' (Enter to keep current)' if old.get('token') else ''),secret=True,blank=bool(old.get('token')))
+        token=token or old['token']; chat=ask('Chat ID',old.get('chat'))
+    cfg=validate_telegram({'token':token,'chat':chat,'success':yn('Notify successful receipt as well (may duplicate SOURCE messages)' if destination else 'Notify successful backups',old.get('success',False))})
     while True:
         try:
             if telegram_test(cfg): break
@@ -1570,7 +1737,7 @@ def cron_expr(v):
 import pwd, grp, concurrent.futures
 CONF=BASE/'config.json'; SOURCES=BASE/'sources'; HOMES=Path('/var/lib/topiko-backup-accounts'); GROUP='topiko-upload'; UNIT='topiko-backup-receiver.service'; UNITFILE=Path('/etc/systemd/system')/UNIT; SOCKDIR=Path('/run/topiko-backup-server'); SOCK=SOCKDIR/'receiver.sock'
 BACKUP_RE=re.compile(r'^(\d{8}T\d{6}Z)_([a-f0-9]{32})_([a-f0-9]{64})\.(tar(?:\.(?:zst|gz|bz2|xz))?(?:\.age)?)$')
-DEFAULT={'allowed_ip':'Any','policy':'both','max_count':100,'max_age_days':30,'protect_hours':24,'quota_bytes':0,'max_bytes':0,'min_free':10,'expected_minutes':60,'min_interval_seconds':300,'upload_timeout':7200,'incomplete_hours':24,'missing_alert':False,'telegram':{}}
+DEFAULT={'allowed_ip':'Any','policy':'both','max_count':100,'max_age_days':30,'protect_hours':24,'quota_bytes':0,'max_bytes':0,'min_free':10,'expected_minutes':60,'min_interval_seconds':300,'upload_timeout':7200,'incomplete_hours':24,'missing_alert':False,'grace_minutes':60,'heartbeat_timeout_minutes':20,'telegram':{}}
 GUARD=threading.Lock(); RESERVATIONS={}; WORKERS=8
 
 def root_cfg(): return load(CONF)
@@ -1585,7 +1752,7 @@ def policy_validate(c):
     c=dict(DEFAULT,**c); c['name']=ident(c.get('name','')); c['user']=username(c.get('user',default_user(c['name']))); c['public_key']=public_key(c.get('public_key',''))
     if c['allowed_ip']!='Any': c['allowed_ip']=str(ipaddress.ip_network(c['allowed_ip'],strict=False))
     c['policy']=choice(c['policy'],['count','days','both','none'])
-    for k,a,b in [('max_count',1,1000000),('max_age_days',1,36500),('protect_hours',1,87600),('quota_bytes',0,2**60),('max_bytes',0,2**60),('min_free',1,90),('expected_minutes',1,525600),('min_interval_seconds',1,86400),('upload_timeout',60,86400),('incomplete_hours',1,720)]: c[k]=integer(c[k],a,b)
+    for k,a,b in [('max_count',1,1000000),('max_age_days',1,36500),('protect_hours',1,87600),('quota_bytes',0,2**60),('max_bytes',0,2**60),('min_free',1,90),('expected_minutes',1,525600),('grace_minutes',1,10080),('heartbeat_timeout_minutes',10,1440),('min_interval_seconds',1,86400),('upload_timeout',60,86400),('incomplete_hours',1,720)]: c[k]=integer(c[k],a,b)
     c['missing_alert']=boolean(c['missing_alert']); c['telegram']=validate_telegram(c['telegram']); c['disabled']=boolean(c.get('disabled',False))
     return c
 
@@ -1747,11 +1914,16 @@ def register(c):
 
 def source_prompt(advanced,old=None):
     old=old or {}; n=ask('Source name (same as source profile)',old.get('name'),ident); c=dict(DEFAULT,**old); c['name']=n
-    print('\n[1/3 SOURCE terminal] Run on the OTHER machine: sudo topiko-backup key --profile '+n)
-    print('If SOURCE is not installed yet: sudo bash topiko-backup.sh setup -- choose SOURCE. It prints the public key before asking destination questions.')
-    print('[2/3 DESTINATION] Copy the ENTIRE output line beginning ssh-ed25519, e.g. ssh-ed25519 AAAAC3Nza... topiko-backup:'+n)
-    print('This is the SOURCE authentication public key, NOT the destination SHA256 fingerprint or the Topiko release signing key. Never copy a private key.')
     c['user']=ask('SSH backup username',old.get('user',default_user(n)),username)
+    header('STEP 1 | switch to SOURCE terminal (machine sending backups)')
+    print('Run ON SOURCE:')
+    print('    sudo topiko-backup key --profile '+n)
+    print('If not installed, run ON SOURCE:')
+    print('    sudo bash topiko-backup.sh setup --role source --profile '+n)
+    print('Copy the ENTIRE public key line starting ssh-ed25519 (never a private key).')
+    print('Example: ssh-ed25519 AAAAC3Nza... topiko-backup:'+n)
+    header('STEP 2 | return to THIS DESTINATION terminal')
+    print('Paste that SOURCE public key below. Do NOT paste a SHA256 fingerprint or release signing key.')
     c['public_key']=ask('Source ED25519 public key',old.get('public_key'),public_key)
     print('Retention never deletes the newest archive or archives within the protected window (default 24h).')
     if advanced:
@@ -1761,12 +1933,27 @@ def source_prompt(advanced,old=None):
         if c['policy'] in ('days','both'): c['max_age_days']=num('Maximum age (days)',c['max_age_days'],1,36500)
         c['protect_hours']=num('Minimum protected age (hours; last backup always protected)',c['protect_hours'],1,87600)
         c['quota_bytes']=size_prompt('Storage quota (Auto or e.g. 50GiB)',c['quota_bytes']); c['max_bytes']=size_prompt('Maximum backup size (Auto or e.g. 10GiB)',c['max_bytes'])
-        c['min_free']=num('Minimum free disk percent',c['min_free'],1,90); c['expected_minutes']=num('Expected interval (minutes)',c['expected_minutes'],1,525600)
+        c['min_free']=num('Minimum free disk percent',c['min_free'],1,90)
         c['min_interval_seconds']=num('Minimum seconds between accepted new backups',c['min_interval_seconds'],1,86400)
         c['upload_timeout']=num('Maximum upload duration (seconds)',c['upload_timeout'],60,86400); c['incomplete_hours']=num('Incomplete file retention hours',c['incomplete_hours'],1,720)
-        c['missing_alert']=yn('Alert when backup is missing',c['missing_alert']); c['telegram']=telegram_prompt(c['telegram'])
     else:
-        c['policy']='both'; c['max_count']=num('Maximum backup count',c['max_count'],1,1000000); c['max_age_days']=num('Maximum age (days)',c['max_age_days'],1,36500); c['expected_minutes']=num('Expected source interval (minutes)',c['expected_minutes'],1,525600); c['min_interval_seconds']=max(1,min(300,c['expected_minutes']*30))
+        c['policy']='both'; c['max_count']=num('Maximum backup count',c['max_count'],1,1000000); c['max_age_days']=num('Maximum age (days)',c['max_age_days'],1,36500)
+    print('Monitoring only: if a successful backup is not uploaded by its expected time + grace, DESTINATION can send a Telegram alert.')
+    print('The SOURCE sends its schedule automatically. This does NOT schedule or start backups on SOURCE.')
+    c['missing_alert']=yn('Enable missing-backup / heartbeat alerts',c['missing_alert'])
+    if c['missing_alert']:
+        if advanced:
+            c['grace_minutes']=num('Allowed backup delay after scheduled time (minutes)',c['grace_minutes'],1,10080)
+            c['heartbeat_timeout_minutes']=num('Heartbeat absence before alert (minutes)',c['heartbeat_timeout_minutes'],10,1440)
+        print('For legacy sources without sync, use a fallback interval; synchronized sources override this for monitoring only.')
+        if advanced and yn('Set manual fallback interval for a legacy SOURCE (optional)',False):
+            c['expected_minutes']=num('Fallback expected backup interval (minutes; legacy source only)',c['expected_minutes'],1,525600)
+        c['telegram']=telegram_prompt(c['telegram'],[(x,source(x)['telegram']) for x in source_names() if x!=n],destination=True)
+        if not c['telegram']: print('WARNING: Alerts are logged only; Telegram is not enabled.')
+    elif advanced:
+        if yn('Configure optional received-backup notifications (not required)',bool(c['telegram'])):
+            c['telegram']=telegram_prompt(c['telegram'],[(x,source(x)['telegram']) for x in source_names() if x!=n],destination=True)
+        else: c['telegram']={}
     return c
 
 def setup(a):
@@ -1805,7 +1992,17 @@ def entries(c):
 def receipt(meta): return {'status':'ok','job':meta['job'],'sha256':meta['sha256'],'size':meta['size']}
 def header_validate(h):
     if type(h.get('version')) is not int or h.get('version')!=1 or h.get('op') not in ('ping','upload'): raise Error('Unsupported request.')
-    if h['op']=='ping': return h
+    if h['op']=='ping':
+        if set(h)=={'op','version'}: return h
+        if set(h)!={'op','version','monitor'}: raise Error('Invalid ping fields.')
+        m=h['monitor']
+        if not isinstance(m,dict) or set(m)!={'interval','cron','enabled','next_in','cron_ok','state','release'}: raise Error('Invalid monitoring fields.')
+        if type(m['interval']) is not int or not 1<=m['interval']<=525600 or type(m['enabled']) is not bool or type(m['cron_ok']) is not bool: raise Error('Invalid monitoring values.')
+        if not isinstance(m['cron'],str) or len(m['cron'])>256 or (m['cron'] and cron_expr(m['cron'])!=m['cron']): raise Error('Invalid monitoring schedule.')
+        if m['next_in'] is not None and (type(m['next_in']) is not int or not 0<=m['next_in']<=8*366*86400): raise Error('Invalid next backup delay.')
+        if not m['cron'] and (m['next_in'] is None or m['next_in']>m['interval']*60): raise Error('Invalid interval delay.')
+        if not isinstance(m['state'],str) or m['state'] not in ('running','success','failed','idle','unknown') or not isinstance(m['release'],str) or not re.fullmatch(r'\d{1,5}\.\d{1,5}\.\d{1,5}',m['release']): raise Error('Invalid monitoring state.')
+        return h
     if set(h)!= {'op','version','job','sha256','size','format'} or not isinstance(h['job'],str) or not JOB_RE.fullmatch(h['job']) or not isinstance(h['sha256'],str) or not HEX_RE.fullmatch(h['sha256']) or not isinstance(h['format'],str) or h['format'] not in EXTS or type(h['size']) is not int or h['size']<=0: raise Error('Invalid upload metadata.')
     return h
 
@@ -1835,6 +2032,24 @@ def by_uid(uid):
         c=source(n)
         if c['uid']==uid: check_access(c,uid); return c
     raise Error('Unknown upload account.')
+def monitor_file(n): return STATE/('heartbeat-'+ident(n)+'.json')
+def get_heartbeat(n):
+    p=monitor_file(n); return load(p) if p.exists() else {}
+
+def record_heartbeat(c,m):
+    # Independent monitoring lock; no retention, account, filesystem path or commands are controlled by the source.
+    n=c['name']; t=time.time()
+    with lock(STATE/('heartbeat-'+n+'.lock'),False):
+        old=get_heartbeat(n)
+        if old.get('received',0)>t-15: return False
+        es=entries(c); anchor=es[0][2][2] if es else ''
+        schedule=[m['interval'],m['cron'],m['enabled']]
+        # Keep a missed deadline even if later attempts push the source's advertised next time forward.
+        changed=old.get('schedule')!=schedule or old.get('anchor')!=anchor or 'due' not in old
+        due=(t+m['next_in'] if m['next_in'] is not None else None) if changed else old.get('due')
+        if not old and not anchor and m['enabled'] and m['state'] in ('failed','running') and due is not None: due=t
+        save(monitor_file(n),{'received':t,'schedule':schedule,'anchor':anchor,'due':due,'report':m}); return True
+
 def handle(conn):
     c=None; reservation=None; tmp=None; f=None; start=time.monotonic(); timer=None
     def abort():
@@ -1843,7 +2058,11 @@ def handle(conn):
     try:
         pid,uid,gid=struct.unpack('3i',conn.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,struct.calcsize('3i'))); c=by_uid(uid)
         conn.settimeout(30); timer=threading.Timer(30,abort); timer.daemon=True; timer.start(); f=conn.makefile('rwb',buffering=0); h=header_validate(json_line(f)); timer.cancel(); timer=None
-        if h['op']=='ping': send_line(f,{'status':'ok','source':c['name'],'version':1}); return
+        if h['op']=='ping':
+            reply={'status':'ok','source':c['name'],'version':1}
+            if 'monitor' in h:
+                c=source(c['name']); check_access(c,uid); accepted=record_heartbeat(c,h['monitor']); reply['monitor']='ok' if accepted else 'rate-limited'
+            send_line(f,reply); return
         with source_lock(c):
             c=source(c['name']); check_access(c,uid); es=entries(c)
             # Idempotent receipt if the client lost the ACK after commit.
@@ -1942,17 +2161,58 @@ def maintenance():
             c=source(n)
             with source_lock(c): retention(c)
         except Exception as e: log(n+' cleanup skipped: '+str(e))
+def monitoring_issues(c,h,es,t):
+    issues={}; last=es[0][0] if es else c['registered']; anchor=es[0][2][2] if es else ''; grace=c.get('grace_minutes',60)*60
+    if not h:
+        # Legacy fallback. No heartbeat alert until this source has actually synced at least once.
+        if t>last+c['expected_minutes']*60+grace: issues['backup']='No successful backup received within fallback interval + grace (legacy / not yet synchronized).'
+        return issues
+    m=h['report']; fresh=t-h['received']<=c.get('heartbeat_timeout_minutes',20)*60
+    if not fresh: issues['heartbeat']='SOURCE heartbeat missing; possible shutdown, network outage or monitoring service failure (cause unknown).'
+    elif m['enabled'] and not m['cron_ok']: issues['cron']='SOURCE reports backup Cron service inactive.'
+    # Remote enable/disable is informational and does not change local upload permissions.
+    if not m['enabled']: return issues
+    if h.get('anchor')!=anchor:
+        # A newer archive arrived since the last heartbeat. Avoid a false alert until sync catches up.
+        due=last+(m['interval'] if not m['cron'] else c['expected_minutes'])*60
+    else: due=h.get('due')
+    if due is None: issues['schedule']='SOURCE reports no next scheduled time; inspect its custom Cron expression.'
+    elif t>due+grace: issues['backup']='No successful backup uploaded by expected schedule + grace. '+('SOURCE reports '+m['state']+'.' if fresh else 'SOURCE status is stale.')
+    return issues
+
 def monitor():
     with lock(STATE/'monitor.lock',False):
         for n in source_names():
             try:
                 c=source(n)
                 if c.get('disabled') or not c['missing_alert']: continue
-                es=entries(c); last=es[0][0] if es else c['registered']; p=STATE/('alert-'+n+'.json'); st=load(p) if p.exists() else {}; missing=time.time()-last>max(120,c['expected_minutes']*60*2)
-                if missing and (not st.get('missing') or time.time()-st.get('sent',0)>86400):
-                    msg='TopikoBackup ALERT | '+n+' | No backup received within expected window'; log(msg); notify(c['telegram'],msg); save(p,{'missing':True,'sent':time.time()})
-                elif not missing and st.get('missing'): save(p,{'missing':False}); log(n+' missing backup recovered')
+                t=time.time(); es=entries(c); h=get_heartbeat(n); issues=monitoring_issues(c,h,es,t)
+                p=STATE/('alert-'+n+'.json'); st=load(p) if p.exists() else {}; old=st.get('issues',{}); new={}
+                for kind,msg in issues.items():
+                    prev=old.get(kind,{}); state=dict(prev)
+                    if not prev or prev.get('recovering') or t-prev.get('attempt',0)>=(86400 if prev.get('delivered') else 900):
+                        text='TopikoBackup ALERT | '+n+' | '+msg; log(text); state={'attempt':t,'delivered':notify(c['telegram'],text)}
+                    new[kind]=state
+                for kind,prev in old.items():
+                    if kind in issues: continue
+                    if prev.get('delivered') or prev.get('recovering'):
+                        if not prev.get('recovering') or t-prev.get('attempt',0)>=900:
+                            text='TopikoBackup RECOVERY | '+n+' | '+kind+' alert cleared.'; log(text)
+                            if not notify(c['telegram'],text): new[kind]={'attempt':t,'recovering':True,'delivered':True}
+                        else: new[kind]=prev
+                save(p,{'issues':new})
             except Exception as e: log(n+' monitor error: '+str(e))
+
+def show_monitor(n=None):
+    for name in ([n] if n else source_names()):
+        c=source(name); h=get_heartbeat(name); es=entries(c); t=time.time()
+        print(name+' | Alerts: '+('enabled' if c['missing_alert'] else 'disabled')+' | grace: '+str(c.get('grace_minutes',60))+' min')
+        if h:
+            m=h['report']; print('  Last heartbeat (UTC):',datetime.datetime.fromtimestamp(h['received'],datetime.timezone.utc).isoformat(timespec='seconds'),'| age:',int(max(0,t-h['received'])),'s')
+            print('  Reported schedule:',m['cron'] or str(m['interval'])+' min','| enabled:',m['enabled'],'| Cron active:',m['cron_ok'],'| state:',m['state'])
+            print('  Tracked deadline before grace (UTC):',datetime.datetime.fromtimestamp(h['due'],datetime.timezone.utc).isoformat(timespec='seconds') if h.get('due') is not None else 'unknown')
+        else: print('  No synchronized status yet. Legacy fallback:',c['expected_minutes'],'min')
+        for msg in monitoring_issues(c,h,es,t).values(): print('  WARNING:',msg)
 def status():
     print('Storage:',root_cfg()['storage']); print('Receiver:',status_label(subprocess.run(['systemctl','is-active',UNIT],capture_output=True,text=True).stdout.strip()))
     for n in source_names():
@@ -2125,10 +2385,13 @@ def rollback():
             except Exception:
                 atomic(BIN,current,0o755); raise
         finally: run(['systemctl','start',UNIT])
-        print('OK: Previous executable restored; configuration retained.')
+        if version_tuple(v)<(1,1,0):
+            for n in source_names():
+                c=source(n); c.pop('grace_minutes',None); c.pop('heartbeat_timeout_minutes',None); save(sfile(n),c)
+        print('OK: Previous executable restored; configuration retained (new monitoring options reset if returning to legacy).')
 def menu():
     while True:
-        header('DESTINATION MANAGER | receives backups'); status(); update_notice(); print('1 Register a SOURCE server (SSH public key)\n2 Edit registered source / retention policy\n3 List stored backup archives\n4 Export archive for recovery (admin only)\n5 Verify stored archive checksums\n6 Run retention cleanup now\n7 Enable / disable uploads from a registered source\n8 Receiver status and logs\n9 Show DESTINATION SSH host fingerprint\n10 Diagnose & repair receiver installation\n11 Check updates / rollback\n12 Complete uninstall (preserve archives)\n13 Test Telegram notification\n0 Exit')
+        header('DESTINATION MANAGER | receives backups'); status(); update_notice(); print('1 Register a SOURCE server (SSH public key)\n2 Edit registered source / retention policy\n3 List stored backup archives\n4 Export archive for recovery (admin only)\n5 Verify stored archive checksums\n6 Run retention cleanup now\n7 Enable / disable uploads from a registered source\n8 Receiver status and logs\n9 Show DESTINATION SSH host fingerprint\n10 Diagnose & repair receiver installation\n11 Check updates / rollback\n12 Complete uninstall (preserve archives)\n13 Test Telegram notification\n14 Show monitoring / synchronized schedules\n15 Show command help\n0 Exit')
         opt=ask('Select option','0')
         try:
             if opt=='0': return
@@ -2150,22 +2413,26 @@ def menu():
                 if uninstall(): return
             elif opt=='13':
                 n=choose_source(); telegram_test(source(n)['telegram'],n)
+            elif opt=='14': show_monitor()
+            elif opt=='15': run([str(BIN),'--help'])
             else: print('Invalid option.')
         except Exception as e: downgrade_lifecycle(); print('ERROR:',e); log('Menu: '+str(e))
 def main():
     if os.geteuid()!=0: return bridge()
     ap=argparse.ArgumentParser(prog='topiko-backup-server',description='TopikoBackup destination manager'); ap.add_argument('--version',action='version',version=VERSION); sp=ap.add_subparsers(dest='cmd')
-    p=sp.add_parser('setup'); p.add_argument('--skip-packages',action='store_true')
-    p=sp.add_parser('init'); p.add_argument('--storage',default='/backups'); p.add_argument('--cleanup',default='03:00'); p.add_argument('--skip-packages',action='store_true')
-    p=sp.add_parser('register'); p.add_argument('--file',help='Noninteractive JSON source registration'); p.add_argument('--advanced',action='store_true')
-    p=sp.add_parser('update'); p.add_argument('file'); p.add_argument('sha256')
-    p=sp.add_parser('check-updates'); p.add_argument('--quiet',action='store_true')
-    p=sp.add_parser('trust-release-key'); p.add_argument('file')
-    sp.add_parser('update-github'); sp.add_parser('rollback')
-    for cmd in ('list','verify','enable','disable','config','telegram-test'):
-        p=sp.add_parser(cmd); p.add_argument('source')
-    p=sp.add_parser('export'); p.add_argument('source'); p.add_argument('filename'); p.add_argument('destination')
-    for cmd in ('status','logs','repair','maintenance','monitor','fingerprint','daemon','uninstall'): sp.add_parser(cmd)
+    p=sp.add_parser('setup',help='Install or configure this machine'); p.add_argument('--skip-packages',action='store_true')
+    p=sp.add_parser('init',help='Initialize destination noninteractively'); p.add_argument('--storage',default='/backups'); p.add_argument('--cleanup',default='03:00'); p.add_argument('--skip-packages',action='store_true')
+    p=sp.add_parser('register',help='Register a SOURCE identity and retention policy'); p.add_argument('--file',help='Noninteractive JSON source registration'); p.add_argument('--advanced',action='store_true')
+    p=sp.add_parser('update',help='Install a local file with independently trusted SHA256'); p.add_argument('file'); p.add_argument('sha256')
+    p=sp.add_parser('check-updates',help='Check GitHub for newer release'); p.add_argument('--quiet',action='store_true')
+    p=sp.add_parser('trust-release-key',help='Enroll release public key (advanced recovery)'); p.add_argument('file')
+    sp.add_parser('update-github',help='Install signed GitHub release after confirmation'); sp.add_parser('rollback',help='Restore previous executable')
+    descriptions={'list':'List stored archives','verify':'Verify stored SHA256','enable':'Allow registered source uploads','disable':'Block registered source uploads','config':'Edit source policy and monitoring','telegram-test':'Test Telegram delivery'}
+    for cmd in descriptions:
+        p=sp.add_parser(cmd,help=descriptions[cmd]); p.add_argument('source')
+    p=sp.add_parser('monitor-status',help='Show synchronized schedules and heartbeat status'); p.add_argument('source',nargs='?')
+    p=sp.add_parser('export',help='Export stored archive for admin recovery'); p.add_argument('source'); p.add_argument('filename'); p.add_argument('destination')
+    for cmd,h in {'status':'Show destination status','logs':'Show recent logs','repair':'Repair receiver installation','maintenance':'Apply retention cleanup','monitor':'Evaluate missing backup and heartbeat alerts','fingerprint':'Print DESTINATION host fingerprint','daemon':'Internal restricted receiver','uninstall':'Remove program and configuration; preserve archives'}.items(): sp.add_parser(cmd,help=h)
     a=ap.parse_args(ARGS); os.umask(0o077)
     if a.cmd is None:
         if not CONF.exists(): setup(argparse.Namespace(skip_packages=False))
@@ -2188,6 +2455,7 @@ def main():
     elif a.cmd=='disable': set_disabled(a.source,True)
     elif a.cmd=='maintenance': maintenance()
     elif a.cmd=='monitor': monitor(); background_check()
+    elif a.cmd=='monitor-status': show_monitor(a.source)
     elif a.cmd=='fingerprint': host_fingerprint()
     elif a.cmd=='daemon': daemon()
     elif a.cmd=='repair': repair()

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 — Schedule sync & independent monitoring (pre-release)
+
+- Added authenticated, bounded status and schedule reporting over the existing restricted SSH ping; no reverse SSH, shell, new listening port or remote control of retention.
+- Added independent SOURCE systemd heartbeat timer, immediate refresh on configuration changes, `heartbeat` and DESTINATION `monitor-status` commands.
+- Added deadline + configurable grace, heartbeat timeout, legacy interval fallback, Cron-health reporting, deduplicated alerts and recovery notices.
+- Added explicit reuse of Telegram credentials from another local profile with hidden token; destination receipt notifications remain optional.
+- Separated key/fingerprint instructions by machine and exact copyable command; expanded `--help` and appended monitoring menu entries.
+- Preserved existing archive formats and signed GitHub updater; upgrade DESTINATION first, then SOURCE from 1.0.2.
+- Updated both READMEs with Quick Install, verified installation, command tables, monitoring and release workflow.
+- Local verification only; live SSH/systemd/Cron/Telegram and release signing by maintainer remain required.
+
 ## 1.0.2 — Pre-release / release candidate
 
 - Replaced two distribution installers with one `topiko-backup.sh`; role detection and persistent role choice, shared installed menu command on both machines, legacy restricted receiver path retained.
