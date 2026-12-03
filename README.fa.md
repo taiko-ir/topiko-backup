@@ -20,7 +20,46 @@
 
 ## ۲. نصب اولیه — یک فایل، دو ترمینال
 
-[دریافت نسخه‌ها از GitHub](https://github.com/taiko-ir/topiko-backup/releases). پیش از اجرا هش و امضای معتبر فایل را بررسی کنید. همان فایل `topiko-backup.sh` را به هر دو ماشین منتقل کنید.
+[![دانلود اسکریپت](https://img.shields.io/badge/Download-topiko--backup.sh-11CE98?style=for-the-badge)](https://github.com/taiko-ir/topiko-backup/releases/download/v1.0.2/topiko-backup.sh) [![نسخه‌ها](https://img.shields.io/badge/GitHub-Releases-24292f?style=for-the-badge)](https://github.com/taiko-ir/topiko-backup/releases)
+
+### دانلود و نصب مستقیم از ترمینال لینوکس
+
+نیازی به دانلود دستی از سایت GitHub یا انتقال فایل نیست. روی هر دو سرور (ابتدا مقصد) یک ترمینال مدیریتی باز کنید، با دکمه Copy کنار کد در GitHub کل دستور زیر را کپی کنید، در ترمینال سرور قرار دهید و Enter بزنید. دستور، نسخه مشخص 1.0.2 را دانلود می‌کند، اثر انگشت ثابت کلید امضای توسعه‌دهنده، امضای دیجیتال و هش SHA256 را بررسی می‌کند و تنها در صورت موفقیت همه مراحل، نصب تعاملی را آغاز می‌کند. کاربر نیازی به ساخت کلید امضای انتشار ندارد. اگر بررسی امنیتی ناموفق بود، آن را دور نزنید.
+
+پیش‌نیاز: `curl`، ابزار `ssh-keygen` با پشتیبانی از `-Y verify`، `sha256sum` و ابزارهای معمول لینوکس. با root یا حساب دارای sudo اجرا کنید. هر چهار فایل انتشار امضاشده باید موجود باشند؛ در صورت خطای 404، [صفحه نسخه 1.0.2](https://github.com/taiko-ir/topiko-backup/releases/tag/v1.0.2) را بررسی کنید. این نسخه پیش‌انتشار است و لینک عمداً به نسخه مشخص اشاره می‌کند، نه همیشه جدیدترین نسخه.
+
+```bash
+(
+  set -eu
+  release='https://github.com/taiko-ir/topiko-backup/releases/download/v1.0.2'
+  workdir=$(mktemp -d)
+  cd "$workdir"
+  for file in topiko-backup.sh SHA256SUMS SHA256SUMS.sig topiko-release.pub; do
+    curl -fsSL --proto '=https' --proto-redir '=https' "$release/$file" -o "$file"
+  done
+  test "$(ssh-keygen -E sha256 -lf topiko-release.pub | awk '{print $2}')" = \
+    'SHA256:eGdqiErp6FSxPlctrr681xIwoqR8kfJ7BAiYw75GK4o' || {
+      echo 'ERROR: Release signing key fingerprint mismatch.' >&2; exit 1;
+    }
+  printf 'topiko-release %s\n' "$(cat topiko-release.pub)" > allowed-signers
+  ssh-keygen -Y verify -f allowed-signers -I topiko-release \
+    -n topiko-backup-release -s SHA256SUMS.sig < SHA256SUMS
+  sha256sum -c SHA256SUMS
+  if [ "$(id -u)" -eq 0 ]; then
+    bash ./topiko-backup.sh setup
+  else
+    sudo bash ./topiko-backup.sh setup
+  fi
+)
+```
+
+در اولین اجرا گزینه 2 برای مقصد (دریافت و نگهداری بکاپ) یا گزینه 1 برای مبدأ (ارسال بکاپ) را انتخاب کنید. مراحل دو ترمینال را در ادامه دنبال کنید. دستور دانلود و نصب بالا خودش setup را اجرا می‌کند؛ دوباره setup را اجرا نکنید. هر جا در ادامه راهنما دستور `sudo bash topiko-backup.sh setup` آمده، از بلوک دانلود و نصب بالا استفاده کنید، مگر اینکه فایل تأییدشده از قبل در پوشه جاری شما باشد. فایل دانلودشده در یک پوشه موقت باقی می‌ماند؛ پس از نصب، برنامه نصب‌شده به آن وابسته نیست. اگر فقط قصد دانلود فایل و نه اجرای آن را دارید:
+
+```bash
+curl -fL 'https://github.com/taiko-ir/topiko-backup/releases/download/v1.0.2/topiko-backup.sh' -o topiko-backup.sh
+```
+
+دکمه دانلود بالای صفحه، فایل را روی دستگاهی که GitHub را باز کرده ذخیره می‌کند؛ برای دانلود مستقیم روی سرور از دستور ترمینال استفاده کنید. فایل تأییدنشده را اجرا نکنید و خروجی دانلود را مستقیماً به Bash نفرستید. برای نصب‌های موجود، از راهنمای ارتقا یا منوی آپدیت امضاشده استفاده کنید؛ نیازی به نصب مجدد نیست.
 
 | نقش | مفهوم | انتخاب اول نصب |
 |---|---|---|
@@ -174,30 +213,81 @@ sudo topiko-backup verify b1
 | 12 | حذف کامل برنامه با حفظ آرشیوها |
 | 13 | تست تلگرام |
 
-دستورات مهم مبدأ:
+### راهنمای دستورات ترمینال (CLI)
 
-```bash
-sudo topiko-backup key --profile b1
-sudo topiko-backup run --profile b1
-sudo topiko-backup retry --profile b1
-sudo topiko-backup config --profile b1
-sudo topiko-backup enable --profile b1
-sudo topiko-backup disable --profile b1
-```
+پس از نصب، در هر دو سرور از `sudo topiko-backup COMMAND [OPTIONS]` استفاده کنید. نقش ذخیره‌شده تعیین می‌کند چه دستورهایی در دسترس باشند. دستور قدیمی `topiko-backup-server` در مقصد همچنان معتبر است. در نمونه‌ها `b1` را با نام واقعی پروفایل یا مبدأ ثبت‌شده و مقادیر بزرگ‌نویسی‌شده مانند FILE را با مقدار واقعی جایگزین کنید. کروشه‌های نمایش ساختار دستور را وارد نکنید.
 
-دستورات مهم مقصد:
+#### دستورات مشترک مبدأ و مقصد
 
-```bash
-sudo topiko-backup register --advanced
-sudo topiko-backup config b1
-sudo topiko-backup list b1
-sudo topiko-backup verify b1
-sudo topiko-backup enable b1
-sudo topiko-backup disable b1
-sudo topiko-backup fingerprint
-```
+| دستور | کاربرد |
+|---|---|
+| `sudo topiko-backup` | نمایش منوی مدیریتی نقش ذخیره‌شده. |
+| `sudo bash topiko-backup.sh setup` | نصب اولیه تعاملی و انتخاب نقش سرور. |
+| `sudo bash topiko-backup.sh setup --role source` | نصب اولیه با انتخاب مستقیم نقش مبدأ. |
+| `sudo bash topiko-backup.sh setup --role destination` | نصب اولیه با انتخاب مستقیم نقش مقصد. |
+| `sudo topiko-backup status` | نمایش وضعیت برنامه و بکاپ‌ها. |
+| `sudo topiko-backup logs` | مشاهده گزارش‌های برنامه. |
+| `sudo topiko-backup repair` | عیب‌یابی و ترمیم نصب بر اساس نقش سرور. |
+| `sudo topiko-backup check-updates` | بررسی انتشار نسخه جدید در گیت‌هاب. |
+| `sudo topiko-backup update-github` | دریافت و نصب نسخه جدید امضاشده پس از تأیید. |
+| `sudo topiko-backup update FILE SHA256` | آپدیت دستی با فایل محلی و هش SHA256 معتبر. |
+| `sudo topiko-backup rollback` | بازگشت به فایل اجرایی نسخه قبلی با حفظ تنظیمات. |
+| `sudo topiko-backup trust-release-key FILE` | ثبت دستی کلید عمومی امضا؛ در حالت معمول ضروری نیست. |
+| `sudo topiko-backup uninstall` | حذف کامل برنامه و تنظیمات با تأیید، همراه با حفظ آرشیو و متادیتا. |
+| `sudo topiko-backup --version` | نمایش نسخه نصب‌شده. |
+| `sudo topiko-backup --help` | نمایش راهنمای دستورات نقش نصب‌شده. |
 
-روی هر دو: `status`، `logs`، `repair`، `check-updates`، `update-github`، `rollback`، `uninstall`، `--help` و `--version` در دسترس‌اند. جزئیات کامل در README انگلیسی است.
+#### فقط مبدأ (SOURCE) — ارسال بکاپ
+
+| دستور | کاربرد |
+|---|---|
+| `sudo topiko-backup setup --profile b1` | ایجاد یا ویرایش پروفایل بکاپ. |
+| `sudo topiko-backup run --profile b1` | اجرای فوری بکاپ؛ ابتدا ارسال موارد معوق. |
+| `sudo topiko-backup retry --profile b1` | تلاش مجدد برای ارسال بکاپ‌های معوق. |
+| `sudo topiko-backup test --profile b1` | تست اتصال SSH و گیرنده مقصد. |
+| `sudo topiko-backup config --profile b1` | ویرایش تنظیمات پیشرفته پروفایل. |
+| `sudo topiko-backup enable --profile b1` | فعال‌سازی بکاپ‌گیری خودکار پروفایل. |
+| `sudo topiko-backup disable --profile b1` | توقف بکاپ خودکار؛ اجرای دستی همچنان ممکن است. |
+| `sudo topiko-backup key --profile b1` | نمایش کلید عمومی SSH مبدأ؛ کل خط کپی شود. |
+| `sudo topiko-backup export-config --profile b1` | خروجی تنظیمات JSON بدون اطلاعات احراز هویت تلگرام. |
+| `sudo topiko-backup configure /root/client.json` | تنظیم غیرتعاملی پروفایل با فایل JSON. |
+| `sudo topiko-backup telegram-test --profile b1` | شناسایی ربات و تست ارسال پیام تلگرام. |
+| `sudo topiko-backup restore ARCHIVE TARGET` | بازیابی آرشیو در مسیر جداگانه، بدون بازنویسی مستقیم فایل‌های اصلی. |
+
+#### فقط مقصد (DESTINATION) — دریافت بکاپ
+
+| دستور | کاربرد |
+|---|---|
+| `sudo topiko-backup init --storage /backups --cleanup 03:00` | آماده‌سازی غیرتعاملی مقصد با مسیر و ساعت پاکسازی. |
+| `sudo topiko-backup register` | ثبت تعاملی سرور مبدأ و کلید عمومی آن. |
+| `sudo topiko-backup register --advanced` | ثبت مبدأ با تنظیمات پیشرفته محدودیت‌ها و نگهداری. |
+| `sudo topiko-backup register --file /root/source.json` | ثبت مبدأ از فایل JSON. |
+| `sudo topiko-backup config b1` | ویرایش تنظیمات مبدأ، کلید و سیاست نگهداری. |
+| `sudo topiko-backup list b1` | نمایش فهرست آرشیوهای ذخیره‌شده مبدأ. |
+| `sudo topiko-backup verify b1` | بررسی مجدد صحت SHA256 بکاپ‌های ذخیره‌شده. |
+| `sudo topiko-backup export b1 FILENAME /root/recovery.tar.zst` | استخراج یک آرشیو تأییدشده برای بازیابی توسط مدیر. |
+| `sudo topiko-backup maintenance` | اجرای فوری پاکسازی طبق سیاست نگهداری. |
+| `sudo topiko-backup monitor` | بررسی بکاپ‌های دریافت‌نشده یا دیرهنگام. |
+| `sudo topiko-backup enable b1` | فعال‌سازی اجازه آپلود مبدأ ثبت‌شده. |
+| `sudo topiko-backup disable b1` | مسدودسازی آپلود آن مبدأ با حفظ آرشیوها. |
+| `sudo topiko-backup fingerprint` | نمایش اثر انگشت SSH مقصد برای ثبت در مبدأ. |
+| `sudo topiko-backup telegram-test b1` | شناسایی ربات و تست اعلان تلگرام مبدأ ثبت‌شده. |
+
+#### پارامترهای تکمیلی
+
+| دستور | کاربرد |
+|---|---|
+| `--role source / --role destination` | انتخاب صریح نقش در فایل نصب یا نمایش راهنمای نقش موردنظر. |
+| `--profile NAME` | انتخاب پروفایل بکاپ در مبدأ. |
+| `--skip-packages` | رد نصب بسته‌ها در setup/configure/init؛ فقط در صورت نصب همه پیش‌نیازها. |
+| `--advanced` | ثبت پیشرفته مبدأ در مقصد. |
+| `--file FILE` | ثبت مبدأ در مقصد از فایل JSON. |
+| `--storage PATH / --cleanup HH:MM` | تعیین مسیر ذخیره و ساعت پاکسازی روزانه در init مقصد. |
+| `--identity FILE / --member PATH` | کلید رمزگشایی age یا انتخاب مسیرهای بازیابی؛ member قابل تکرار است. |
+| `--quiet` | بررسی نسخه با خروجی کمتر و رفتار مبتنی بر کش در check-updates. |
+| `--scheduled` | پرچم داخلی اجرای زمان‌بندی‌شده run؛ برای بکاپ دستی لازم نیست. |
+
+دستورات داخلی `tick` (زمان‌بندی مبدأ) و `daemon` (سرویس دریافت مقصد) برای اجرای دستی طراحی نشده‌اند. برای راهنمای هر نقش پیش از نصب، پس از تأیید فایل از `sudo bash topiko-backup.sh --role source --help` یا `sudo bash topiko-backup.sh --role destination --help` استفاده کنید.
 
 ## ۶. ارتقا از 1.0.1 به 1.0.2
 

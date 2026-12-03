@@ -33,7 +33,46 @@ The scripts install core packages and enable the required services. Optional MyS
 
 ## Quick start — one installer, two terminals
 
-[Download the latest release](https://github.com/taiko-ir/topiko-backup/releases). Verify the signed checksums as described below before installing. Copy the **same `topiko-backup.sh`** to both machines. No need to decide which file to download.
+[![Download installer v1.0.2](https://img.shields.io/badge/Download-topiko--backup.sh-11CE98?style=for-the-badge)](https://github.com/taiko-ir/topiko-backup/releases/download/v1.0.2/topiko-backup.sh) [![Releases](https://img.shields.io/badge/GitHub-Releases-24292f?style=for-the-badge)](https://github.com/taiko-ir/topiko-backup/releases)
+
+### Download and install directly from your Linux terminal
+
+No browser download or manual upload is needed. Open an administrator terminal on each machine (DESTINATION first). Copy the following entire code block using GitHub's copy icon, paste it into your server terminal, and press Enter. It downloads the **pinned v1.0.2 release**, checks the maintainer's pinned signing-key fingerprint, verifies the signed manifest and SHA256, and launches the interactive installer only if every step succeeds. You do not need to create a signing key. If verification fails, do not bypass it.
+
+Requires `curl`, `ssh-keygen` with `-Y verify` support, `sha256sum`, and standard Linux utilities. Use root or an account with sudo. The release must contain all four signed-install assets; if a download returns 404, check the [v1.0.2 release page](https://github.com/taiko-ir/topiko-backup/releases/tag/v1.0.2) before continuing. This version is a pre-release; the pinned URL is intentional and is not an alias for the newest release.
+
+```bash
+(
+  set -eu
+  release='https://github.com/taiko-ir/topiko-backup/releases/download/v1.0.2'
+  workdir=$(mktemp -d)
+  cd "$workdir"
+  for file in topiko-backup.sh SHA256SUMS SHA256SUMS.sig topiko-release.pub; do
+    curl -fsSL --proto '=https' --proto-redir '=https' "$release/$file" -o "$file"
+  done
+  test "$(ssh-keygen -E sha256 -lf topiko-release.pub | awk '{print $2}')" = \
+    'SHA256:eGdqiErp6FSxPlctrr681xIwoqR8kfJ7BAiYw75GK4o' || {
+      echo 'ERROR: Release signing key fingerprint mismatch.' >&2; exit 1;
+    }
+  printf 'topiko-release %s\n' "$(cat topiko-release.pub)" > allowed-signers
+  ssh-keygen -Y verify -f allowed-signers -I topiko-release \
+    -n topiko-backup-release -s SHA256SUMS.sig < SHA256SUMS
+  sha256sum -c SHA256SUMS
+  if [ "$(id -u)" -eq 0 ]; then
+    bash ./topiko-backup.sh setup
+  else
+    sudo bash ./topiko-backup.sh setup
+  fi
+)
+```
+
+Choose `2` for DESTINATION (receives and stores backups), or `1` for SOURCE (sends backups). Follow the two-terminal instructions below. The verified download block already launches setup: do not run setup a second time. Where the guide shows `sudo bash topiko-backup.sh setup`, use the block above instead, unless you already have a verified installer in your current directory. The download stays in a temporary directory; once installation is complete, the installed manager does not depend on the downloaded script. To download **only** the installer without running it:
+
+```bash
+curl -fL 'https://github.com/taiko-ir/topiko-backup/releases/download/v1.0.2/topiko-backup.sh' -o topiko-backup.sh
+```
+
+The download button above saves the file to the device opening GitHub, not to a remote server. Use the terminal block for remote installation. Do not execute an unverified download or pipe a remote script directly to Bash. For existing installations, use the upgrade instructions below or the signed update manager, not a fresh setup.
 
 | Terminal A — SOURCE | Terminal B — DESTINATION |
 |---|---|
@@ -178,44 +217,81 @@ In Advanced setup, enable Telegram, enter the BotFather token and target Chat ID
 - DESTINATION menu **13** or `sudo topiko-backup telegram-test b1`.
 - Telegram disabled by default; `NO_COLOR=1` disables terminal colors, and non-interactive output is plain text.
 
-## Commands
+## Commands — CLI reference
 
-| Source command | Function |
+After installation, both machines use `sudo topiko-backup COMMAND [OPTIONS]`. The saved role determines the available commands. The legacy `topiko-backup-server` command remains valid on DESTINATION. In the examples, replace `b1` with your profile or registered source name, and replace capitalized placeholders with real values. Do not enter square brackets literally.
+
+### Both roles
+
+| Command | Function |
 |---|---|
-| `topiko-backup` | Interactive menu |
-| `topiko-backup setup --profile b1` | Create or edit a profile |
-| `topiko-backup run --profile b1` | Run now (retry pending archive first) |
-| `topiko-backup retry --profile b1` | Retry pending archives only |
-| `topiko-backup test --profile b1` | Verify connection and receiver |
-| `topiko-backup config --profile b1` | Advanced profile configuration |
-| `topiko-backup enable --profile b1` / `disable` | Toggle automatic runs |
-| `topiko-backup key --profile b1` | Print public key only |
-| `topiko-backup export-config --profile b1` | Export JSON, with Telegram credentials omitted |
-| `topiko-backup status` / `logs` | Status and logs |
-| `topiko-backup repair` | Check/restore core packages, local schedule and pins |
-| `topiko-backup update FILE SHA256` | Install a locally obtained release after digest verification |
-| `topiko-backup telegram-test --profile b1` | Identify bot and send a test notification |
-| `topiko-backup uninstall` | Confirm complete uninstall; preserve backup archives only (and archive metadata) |
+| `sudo topiko-backup` | Open the saved-role interactive manager. |
+| `sudo bash topiko-backup.sh setup` | First-time interactive setup; choose the machine role. |
+| `sudo bash topiko-backup.sh setup --role source` | Explicitly select SOURCE at setup. |
+| `sudo bash topiko-backup.sh setup --role destination` | Explicitly select DESTINATION at setup. |
+| `sudo topiko-backup status` | Display current status. |
+| `sudo topiko-backup logs` | Show application logs. |
+| `sudo topiko-backup repair` | Diagnose and repair installation; role-specific checks. |
+| `sudo topiko-backup check-updates` | Check GitHub for a newer release. |
+| `sudo topiko-backup update-github` | Install a signed GitHub update after approval. |
+| `sudo topiko-backup update FILE SHA256` | Update from a local file using a trusted SHA256. |
+| `sudo topiko-backup rollback` | Restore the previous executable; preserve configuration. |
+| `sudo topiko-backup trust-release-key FILE` | Advanced manual signing-key enrollment (normally unnecessary). |
+| `sudo topiko-backup uninstall` | Confirmed complete uninstall; preserve backup archives and metadata. |
+| `sudo topiko-backup --version` | Print installed version. |
+| `sudo topiko-backup --help` | Display commands for the installed role. |
 
-| Destination command | Function |
+### SOURCE only — sends backups
+
+| Command | Function |
 |---|---|
-| `topiko-backup-server` | Manager menu |
-| `topiko-backup-server register --advanced` | Register another source |
-| `topiko-backup-server config b1` | Update source configuration/key/retention |
-| `topiko-backup-server list b1` | List stored archives |
-| `topiko-backup-server verify b1` | Recompute stored SHA256 hashes |
-| `topiko-backup-server export b1 FILENAME /root/recovery.tar.zst` | Copy one verified archive for an administrator |
-| `topiko-backup-server maintenance` | Run retention cleanup |
-| `topiko-backup-server monitor` | Check missing backups |
-| `topiko-backup-server disable b1` / `enable b1` | Revoke/restore upload ability |
-| `topiko-backup-server status` / `logs` | Status and logs |
-| `topiko-backup-server fingerprint` | Display default SSH host fingerprint |
-| `topiko-backup-server repair` | Reinstall core prerequisites and validate/restart receiver |
-| `topiko-backup-server update FILE SHA256` | Verified local release update (restarts receiver) |
-| `topiko-backup-server telegram-test b1` | Identify bot and send a test notification |
-| `topiko-backup-server uninstall` | Confirm complete uninstall; preserve vault archives and metadata |
+| `sudo topiko-backup setup --profile b1` | Create or edit a backup profile. |
+| `sudo topiko-backup run --profile b1` | Run a backup now; process pending archives first. |
+| `sudo topiko-backup retry --profile b1` | Retry pending uploads only. |
+| `sudo topiko-backup test --profile b1` | Test SSH connection and receiver. |
+| `sudo topiko-backup config --profile b1` | Edit advanced profile settings. |
+| `sudo topiko-backup enable --profile b1` | Enable scheduled backups for the profile. |
+| `sudo topiko-backup disable --profile b1` | Disable scheduled backups; manual runs remain possible. |
+| `sudo topiko-backup key --profile b1` | Display the source public SSH key (copy the whole line). |
+| `sudo topiko-backup export-config --profile b1` | Export JSON configuration without Telegram credentials. |
+| `sudo topiko-backup configure /root/client.json` | Install a profile noninteractively from JSON. |
+| `sudo topiko-backup telegram-test --profile b1` | Identify the bot and test message delivery. |
+| `sudo topiko-backup restore ARCHIVE TARGET` | Restore an archive into a separate staging directory. |
 
-Both support `--help` and `--version`. Most administration commands require root. The installed configuration paths have not changed. On destination `topiko-backup` is an alias of `topiko-backup-server`. The latter remains the restricted login shell and systemd receiver path.
+### DESTINATION only — receives backups
+
+| Command | Function |
+|---|---|
+| `sudo topiko-backup init --storage /backups --cleanup 03:00` | Initialize destination noninteractively. |
+| `sudo topiko-backup register` | Register a SOURCE server interactively. |
+| `sudo topiko-backup register --advanced` | Register a source with advanced limits and retention. |
+| `sudo topiko-backup register --file /root/source.json` | Register a source from JSON. |
+| `sudo topiko-backup config b1` | Edit registered source configuration, key and retention. |
+| `sudo topiko-backup list b1` | List stored archives for a source. |
+| `sudo topiko-backup verify b1` | Recompute and verify stored SHA256 hashes. |
+| `sudo topiko-backup export b1 FILENAME /root/recovery.tar.zst` | Export one verified archive for administrative recovery. |
+| `sudo topiko-backup maintenance` | Run retention cleanup now. |
+| `sudo topiko-backup monitor` | Check for missing or delayed backups. |
+| `sudo topiko-backup enable b1` | Allow uploads from a registered source. |
+| `sudo topiko-backup disable b1` | Block uploads from that source; keep its archives. |
+| `sudo topiko-backup fingerprint` | Print the destination SSH host fingerprint. |
+| `sudo topiko-backup telegram-test b1` | Identify the bot and test notification for the source. |
+
+### Command options
+
+| Command | Function |
+|---|---|
+| `--role source / --role destination` | Choose the role explicitly; use with the installer before setup or for role-specific help. |
+| `--profile NAME` | Select a SOURCE backup profile. |
+| `--skip-packages` | Skip dependency installation in setup/configure/init; use only if all prerequisites are installed. |
+| `--advanced` | Advanced DESTINATION source registration. |
+| `--file FILE` | Use a JSON registration file with DESTINATION register. |
+| `--storage PATH / --cleanup HH:MM` | Set vault path and daily cleanup time with DESTINATION init. |
+| `--identity FILE / --member PATH` | Restore with an age identity or select archive members; --member can be repeated. |
+| `--quiet` | Suppress normal output for check-updates and use its cached-check behavior. |
+| `--scheduled` | Internal scheduled-run flag (SOURCE run); not needed for manual backup. |
+
+Internal commands: `tick` (SOURCE cron dispatcher) and `daemon` (DESTINATION receiver service) are not intended for manual operation. To view help before installation, run `sudo bash topiko-backup.sh --role source --help` or `sudo bash topiko-backup.sh --role destination --help` after verifying the file.
 
 ## Upgrade from 1.0.0 / 1.0.1 (one-time, no reinstall)
 
