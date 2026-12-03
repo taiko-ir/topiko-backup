@@ -1,52 +1,49 @@
-# Test report — 1.0.1
+# TopikoBackup v1.0.2 — local regression report
 
-Status: release candidate, not independently audited. The maintainer reported a successful backup on real source/destination servers using version 1.0.0. That report does not verify 1.0.1.
+**Result: 30 local checks passed.** The list below records each check actually executed. These are not an independent security audit or an end-to-end production acceptance test.
 
-## Local regression checks
+Environment: isolated Linux container, Python 3, GNU tar and the five compression tools. OpenSSH server/client signing tools, running systemd and outbound GitHub/Telegram access were unavailable. Filesystem tests used temporary root-owned directories. No user server was accessed.
 
-Environment: isolated Debian 13 container, Python 3.13, GNU tar and compression utilities. Both shell scripts passed `sh -n`, embedded Python compilation, `--version` and `--help`. A separate regression harness ran the following 30 checks. All passed in the final run.
+## Executed checks
 
-| Test | Result |
-|---|---|
-| Source Enter defaults (N, Y, 0, 22) and required input | PASS |
-| Destination Enter defaults (N, Y, 0, 22) and required input | PASS |
-| Numeric cron validation and invalid expression rejection | PASS |
-| ED25519 public key parsing, fingerprint, type rejection and private-file mode (test keygen stand-in) | PASS |
-| Actual ZSTD archive, exclusion and verification | PASS |
-| Actual GZIP archive, exclusion and verification | PASS |
-| Actual BZIP2 archive, exclusion and verification | PASS |
-| Actual XZ archive, exclusion and verification | PASS |
-| Actual uncompressed TAR archive, exclusion and verification | PASS |
-| Local receiver socket transfer, short filename, metadata, root-only modes and SHA256 receipt (mocked peer authorization) | PASS |
-| Same-job idempotent retry | PASS |
-| Same-job modified data rejected | PASS |
-| Corrupt upload rejected without publication | PASS |
-| Unsupported deletion request rejected | PASS |
-| Quota rejection preserves existing backup | PASS |
-| Mixed legacy/new archive listing and verification | PASS |
-| New-name export and actual safe staging restore | PASS |
-| Missing metadata fails closed | PASS |
-| Mixed-format retention preserves newest | PASS |
-| Retention removes old short archive and sidecar | PASS |
-| Source signed-manifest flow, missing trust and tamper rejection (test keygen stand-in) | PASS |
-| Destination signed-manifest flow, missing trust and tamper rejection (test keygen stand-in) | PASS |
-| Wrong signing key rejected (test keygen stand-in) | PASS |
-| Release selection, preview flag, daily cache (mocked GitHub API) | PASS |
-| Source upgrade using original 1.0.0 updater | PASS |
-| Source rejects bad hash, wrong role, same version | PASS |
-| Destination upgrade using original 1.0.0 updater | PASS |
-| Destination rejects bad hash, wrong role, same version | PASS |
-| GitHub signed update flow, explicit approval, local executable installation and rollback (mock downloads and test keygen stand-in) | PASS |
-| Destination rollback to 1.0.0 converts short name to legacy name (mocked systemctl) | PASS |
+- PASS — POSIX shell syntax
+- PASS — Unified CLI version
+- PASS — General CLI help
+- PASS — Source role help
+- PASS — Destination role help
+- PASS — Role selection cancellation
+- PASS — No role setup required
+- PASS — client unified parser/embedded runtime
+- PASS — client v1.0.1 local updater accepts new unified artifact
+- PASS — client default N and zero
+- PASS — client Telegram getMe, Start prompt, send and cancel (mock)
+- PASS — client key bootstrap rejects mismatches and caches verified key (mock)
+- PASS — client verified local update/previous executable preservation
+- PASS — server unified parser/embedded runtime
+- PASS — server v1.0.1 local updater accepts new unified artifact
+- PASS — server default N and zero
+- PASS — server Telegram getMe, Start prompt, send and cancel (mock)
+- PASS — server key bootstrap rejects mismatches and caches verified key (mock)
+- PASS — server verified local update/previous executable preservation
+- PASS — Archive and extract round-trip zstd
+- PASS — Archive and extract round-trip gzip
+- PASS — Archive and extract round-trip bzip2
+- PASS — Archive and extract round-trip xz
+- PASS — Archive and extract round-trip none
+- PASS — Source full uninstall preserves local/pending archives and removes config
+- PASS — Destination uninstall preserves vault archive and metadata; OS services/accounts mocked
+- PASS — Non-root administrative role dispatch rejected
+- PASS — Existing destination role migration, persisted role and common command alias (isolated paths)
+- PASS — TTY success/failure/warning colors and NO_COLOR, public-key stdout uncolored
+- PASS — Local Unix-socket receiver: commit SHA256, duplicate receipt, reject corruption/delete (identity mocked)
 
-**30/30 checks passed within the stated test boundaries.** The receiver used real local socket transfers but mocked peer/account authorization; this does not retest SSH access control or the real account identity checks. Because OpenSSH was unavailable and package installation failed due to network resolution, the signature tests used a test-only subprocess stand-in backed by real Ed25519 cryptography. This tests the application's verification/failure flow, not actual OpenSSH `ssh-keygen -Y` invocation or SSHSIG interoperability. The GitHub API/downloads and systemd service operations were mocked. No test key or stand-in is included in the release.
+## Remaining deployment tests
 
-## Deployment tests still required
+- On two disposable Linux servers: clean installation in both roles, exact key exchange, restricted SSH handshake, real archive transfer and restore, negative shell/SFTP/forwarding/deletion tests.
+- Cron after reboot and interval/custom cron behavior; per-source/profiles enable and disable with multiple registrations.
+- Destination service setup/restart, legacy local update on a running receiver and rollback, SSH config validation/reload, managed account/group deletion and actual full uninstall/reinstall on a disposable host.
+- Telegram getMe and real test delivery in private chat/group/channel; network/API errors.
+- Release signature generation and verification using actual OpenSSH, pinned maintainer key bootstrap from the published GitHub asset, a later signed update and rejection of a real tampered signature. The package does not include the maintainer private key or a signature.
+- Quota/retention under load, concurrent operations, package support across distributions, SELinux, live databases and age encryption.
 
-- Fresh interactive setup across two real servers: package installation, defaults, TAB completion, source key registration, pinned destination fingerprint and actual SSH transfers.
-- Upgrade a real 1.0.0 installation: verify existing profiles, keys, vault files, cron, and old-format backup checksums; confirm a new short-name backup and restore.
-- Run all negative SSH tests from README, including real authorization and forwarding denial; verify receiver systemd restart and cron behavior after reboot. Test actual 1.0.1 rollback with a test vault, including conversion of new names and receiver startup.
-- Use the maintainer's own signing key and real `ssh-keygen -Y sign/verify` to publish a signed test release, then test detection, signature verification, refusal of modified assets and explicit installation on a disposable server. No real signed release is included in this package.
-- Revalidate optional age, MySQL/MariaDB, PostgreSQL, SQLite, Telegram, rate limiting, live network interruption, large archives, concurrent sources, distribution variants and SELinux/PAM behavior.
-
-Maintain independent backups and administrator console access before deploying. Local checks are not a security audit or production readiness certification.
+The local updater syntax and checksum validation was executed against both actual v1.0.1 runtime implementations; actual systemd restart was not executed. Telegram and key-fetch tests used mocks, and the Unix socket test bypassed the production SSH peer identity lookup to exercise the receiver protocol. Destination uninstall simulated systemd/account cleanup and used real temporary archive/config files. Do not treat this report as evidence of real SSH security, real Telegram delivery, or production-ready uninstall.

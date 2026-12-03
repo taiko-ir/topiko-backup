@@ -2,17 +2,19 @@
 
 [English](README.md) | [فارسی](README.fa.md)
 
-![Version](https://img.shields.io/badge/version-1.0.1-11CE98) ![License](https://img.shields.io/badge/license-MIT-blue) ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
+![Version](https://img.shields.io/badge/version-1.0.2-11CE98) ![License](https://img.shields.io/badge/license-MIT-blue) ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
 
 **Secure Linux Backup Manager** — Simple to use. Secure by default.
 
-TopikoBackup is a lightweight, self-hosted **push backup** manager for Linux. It uses two self-contained executable shell scripts (with an embedded Python 3 standard-library runtime), GNU tar, OpenSSH and cron. No Docker, web panel or application database is required.
+TopikoBackup is a lightweight, self-hosted **push backup** manager for Linux. It uses one self-contained executable shell script (with an embedded Python 3 standard-library runtime), GNU tar, OpenSSH and cron. No Docker, web panel or application database is required.
 
-> **Version 1.0.1 — unaudited release candidate.** The maintainer reported a successful real-server backup on 1.0.0; this release has local regression tests, not a full live SSH/systemd/cron or independent security audit. See [TEST_REPORT.md](TEST_REPORT.md). Do not use this as your only backup.
+> **Version 1.0.2 — unaudited pre-release / release candidate.** The maintainer reported real-server testing of 1.0.0 and 1.0.1. This new release has local regression tests, not full live SSH/systemd/cron/Telegram integration or an independent security audit. See [TEST_REPORT.md](TEST_REPORT.md). Do not use this as your only backup.
 
 ## Features
 
-- Normal and Advanced interactive setup; press Enter for the displayed default.
+- One installer for both roles; choose SOURCE or DESTINATION on first setup. Normal and Advanced modes; press Enter for displayed defaults.
+- Clear role-specific menus, colored success/failure/status output (terminal only), guided Telegram bot identification and test messages.
+- Separate Enable/Disable controls and confirmed complete uninstall with archive preservation.
 - TAB completion for paths; multiple paths, exclusions, profiles and destinations.
 - Full TAR snapshots, Zstandard by default; gzip, bzip2, xz and uncompressed TAR also supported.
 - Dedicated ED25519 client key, verified host fingerprint, restricted SSH command and no forwarding.
@@ -29,103 +31,99 @@ Two separate Linux machines, root or sudo for installation, Python 3.8+, GNU tar
 
 The scripts install core packages and enable the required services. Optional MySQL/PostgreSQL dump tools and age must be installed when selected (the client offers age installation). Database authentication must already be configured; the app does not collect or store database passwords. Use a standard OpenSSH daemon/service and keep its packages patched.
 
-## Quick start (two terminals / two machines)
+## Quick start — one installer, two terminals
+
+[Download the latest release](https://github.com/taiko-ir/topiko-backup/releases). Verify the signed checksums as described below before installing. Copy the **same `topiko-backup.sh`** to both machines. No need to decide which file to download.
 
 | Terminal A — SOURCE | Terminal B — DESTINATION |
 |---|---|
-| Machine whose files are backed up | Machine storing backup archives |
-| `source.sh` (formerly `client.sh`) | `destination.sh` (formerly `server.sh`) |
-| `sudo topiko-backup` | `sudo topiko-backup-server` |
-| Sends backups and displays its public key | Receives backups and displays its host fingerprint |
+| Machine whose data needs backup | Machine storing backup archives |
+| Choose `[1] SOURCE` | Choose `[2] DESTINATION` |
+| `sudo bash topiko-backup.sh setup` | `sudo bash topiko-backup.sh setup` |
+| Sends new archives; displays its authentication public key | Receives archives; displays its SSH host fingerprint |
+
+Once selected, the role is saved locally. On both machines use `sudo topiko-backup` for the manager; the existing destination command `sudo topiko-backup-server` also remains valid. Do not select two roles on the same machine. On first installation keep two administrator terminals open and console access available, especially on the destination.
 
 ```mermaid
 sequenceDiagram
     participant D as DESTINATION (Terminal B)
     participant S as SOURCE (Terminal A)
-    Note over D: destination.sh setup / N to register now
-    D-->>S: Copy SHA256:... host fingerprint (admin verifies)
-    Note over S: source.sh setup / create profile b1
+    Note over D: topiko-backup.sh setup — 2, Normal, N to register now
+    D-->>S: Copy only SHA256:... host fingerprint (independently verified)
+    Note over S: topiko-backup.sh setup — 1, Normal, profile b1
     S-->>D: Copy whole ssh-ed25519 ... public key
-    Note over D: register b1 / SSH user tb-b1
-    Note over S: Enter destination fingerprint / test
+    Note over D: topiko-backup register — source b1, user tb-b1
+    Note over S: Finish destination questions and test
     S->>D: Restricted SSH backup upload
     D-->>S: SHA256-verified receipt
 ```
 
-**Do not mix up the two values.**
+### 1. Set up DESTINATION first (Terminal B)
 
-| Prompt | Get the value from | What to copy |
+```bash
+sudo bash topiko-backup.sh setup
+```
+
+Choose `2` (DESTINATION), then `1` (Normal). Accept `/backups` or enter an empty dedicated directory with safe root-owned parents. Accept the cleanup time. At **Register a source now**, press Enter for **N** if you have not generated the source key yet.
+
+Run on DESTINATION:
+
+```bash
+sudo topiko-backup fingerprint
+```
+
+Save the complete `SHA256:...` line for the source setup. If TopikoBackup is not yet installed, use `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the destination and copy only the SHA256 token. Confirm the existing SSH port (default 22); the installer does not change it or configure firewalls. If a custom `HostKey` is configured, independently obtain its corresponding trusted public-key fingerprint instead.
+
+### 2. Start SOURCE setup (Terminal A)
+
+```bash
+sudo bash topiko-backup.sh setup
+```
+
+Choose `1` (SOURCE), then `1` (Normal), and set your backup/profile name, e.g. `b1`. The program generates and prints an ED25519 **public** key before asking about destination settings. Copy the entire line beginning `ssh-ed25519 AAAA...`. Keep this terminal open.
+
+If you need to see the key again, run on the **SOURCE**, not destination:
+
+```bash
+sudo topiko-backup key --profile b1
+```
+
+Replace `b1` with the exact source profile. If the source has never been installed, start its setup first to generate the key. Never copy `id_ed25519` (the private key).
+
+### 3. Register SOURCE on DESTINATION (Terminal B)
+
+```bash
+sudo topiko-backup register
+```
+
+Enter the identical source name `b1`; default SSH user `tb-b1`. At **Source ED25519 public key**, paste the entire public key from step 2. The prompt itself now repeats the exact command and example for the selected profile. Choose retention and expected interval. The result prints the actual username and destination fingerprint. For a fixed IP, use `register --advanced` to restrict the source IP/CIDR.
+
+### 4. Finish SOURCE setup (Terminal A)
+
+Enter paths (one per prompt, TAB to complete, empty line to finish), the backup interval, destination IP/hostname, SSH port, actual username and verified destination fingerprint from step 1. For 5 days exactly, enter 7200 minutes and leave custom cron disabled. Test and run the first backup.
+
+| Prompt/value | Obtain on | Copy exactly |
 |---|---|---|
-| `Source ED25519 public key` (destination) | SOURCE: `sudo topiko-backup key --profile b1` | Entire one-line public key beginning `ssh-ed25519` (the trailing comment is optional). |
-| `Verified destination SSH host fingerprint` (source) | DESTINATION: `sudo topiko-backup-server fingerprint` | Only the full `SHA256:...` fingerprint, not a public-key line. |
-| `SSH username` (source) | DESTINATION registration result | `tb-b1` in this example. |
-
-If the destination script is not installed yet, obtain its fingerprint in an independently trusted admin session with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Copy the SHA256 token only, not the key length, comment or `(ED25519)`. These values are public; **never copy the source private key, a destination host private key, or an administrator's SSH credentials.**
-
-### 1. Destination (backup vault)
-
-Copy `destination.sh` to the destination through your existing administrator channel. Keep an existing administrator SSH session open and ensure console/recovery access before changing SSH configuration.
-
-```bash
-sudo bash destination.sh setup
-```
-
-Choose `1` for Normal. Accept `/backups` or enter a new, empty, dedicated absolute directory with root-owned non-writable parent directories. The storage directory itself must be root-owned mode `0700`. Do not point the vault at a directory containing existing unrelated files. Accept the default cleanup time (03:00 local time). Press Enter for `N` at “Register a source now” until you have the public key from step 2.
-
-Obtain the destination host key fingerprint directly from the destination console or a previously trusted administrator session:
-
-```bash
-sudo topiko-backup-server fingerprint
-```
-
-This returns the standard ED25519 SSH host fingerprint (`SHA256:...`). A server configured with a nonstandard HostKey path must use the corresponding trusted public host key fingerprint instead. Confirm the existing SSH listening port (default 22); TopikoBackup does not change it or open a firewall port. If you have a restrictive firewall, allow the chosen SSH port from your source IP only where feasible.
-
-### 2. Source (client)
-
-Copy `source.sh` to the source:
-
-```bash
-sudo bash source.sh setup
-```
-
-Choose Normal (`1`). Set the profile name, e.g. `b1`. The client prints a new **public** ED25519 key and a suggested username `tb-b1`. Keep this setup terminal open at the next question. Copy the full line starting with `ssh-ed25519` (not a SHA256 fingerprint). Never share the private key.
-
-### 3. Register the source on the destination
-
-In the destination administrator terminal:
-
-```bash
-sudo topiko-backup-server register
-```
-
-Enter the exact source/profile name from step 2 (`b1`), accept the username `tb-b1`, paste the client's public key, and accept or adjust the defaults for retention and expected interval. The destination creates a dedicated locked-password system account and an isolated root-owned storage directory. For fixed source IPs, `register --advanced` lets you bind the public key to the source IP/CIDR.
-
-### 4. Finish client setup
-
-Back on the source, enter the paths (one per prompt, TAB to complete, blank line to finish), backup interval, destination hostname/IP, SSH port, username and **independently verified** host fingerprint from step 1. The source pins the matching host key; a mismatch is rejected. Accept the first backup prompt after the connection test succeeds.
-
-After installation, the original downloaded `source.sh` and `destination.sh` can be deleted. Installed binaries, configuration, keys and cron files are still required. A reboot does not remove them. Do not copy one client's private key to another source.
+| `Source ED25519 public key` | SOURCE: `sudo topiko-backup key --profile b1` | Entire `ssh-ed25519 AAAA...` line, not a fingerprint |
+| `Verified destination SSH host fingerprint` | DESTINATION: `sudo topiko-backup fingerprint` | Only `SHA256:...`, not the source key |
+| `SSH username` | DESTINATION: registration result | E.g. `tb-b1` |
+| Release signing public key | Topiko maintainer; retrieved automatically using a pinned fingerprint | Used only for software updates, never SSH authentication |
 
 ### 5. Confirm operation
 
-On the source:
-
 ```bash
+# SOURCE
 sudo topiko-backup test --profile b1
+sudo topiko-backup run --profile b1
 sudo topiko-backup status
-sudo topiko-backup logs
+
+# DESTINATION
+sudo topiko-backup status
+sudo topiko-backup list b1
+sudo topiko-backup verify b1
 ```
 
-On the destination:
-
-```bash
-sudo topiko-backup-server status
-sudo topiko-backup-server list b1
-sudo topiko-backup-server verify b1
-sudo topiko-backup-server logs
-```
-
-Do the negative SSH tests and an actual restore described below **before trusting the installation**. You can run `sudo topiko-backup` or `sudo topiko-backup-server` any time to open the corresponding menu.
+After installation you can remove the originally downloaded installer; the installed executable, role, configuration and schedule are separate. Do the negative SSH tests and an actual restore described below before relying on the backup. If a role was already installed, its saved role is reused rather than prompting again.
 
 ## Default settings
 
@@ -166,11 +164,19 @@ A value of 100 backups with hourly scheduling retains about 4 days, not 30 days.
 
 Client: exclusions, compression algorithm/level/threads, database selection, age recipient, CPU nice priority, idle I/O priority, upload KiB/s, SSH and operation timeout, retry settings, local archive policy, temporary directory, free-space reserve, Telegram, extra destinations, custom cron and optional extra archive verification. Add other profiles using the menu; each profile has its own identity and configuration. Extra destinations must independently register the same profile key and have independently verified host fingerprints.
 
-Destination: allowed IP/CIDR, custom `tb-` username, retention policy, count/age, protected hours, quota, maximum file size, free-space reserve, expected interval, minimum upload interval, upload timeout, incomplete file retention and optional missing-backup/Telegram alerts. Set the global cleanup schedule in `setup` Advanced. Missing backup alerts trigger when the latest receipt is older than twice the expected interval (minimum 2 minutes), checked every 5 minutes. Telegram token/chat settings are stored in root-only configuration; use a dedicated bot. Failure alerts do not require enabling success notifications.
+Destination: allowed IP/CIDR, custom `tb-` username, retention policy, count/age, protected hours, quota, maximum file size, free-space reserve, expected interval, minimum upload interval, upload timeout, incomplete file retention and optional missing-backup/Telegram alerts. Set the global cleanup schedule in `setup` Advanced. Missing backup alerts trigger when the latest receipt is older than twice the expected interval (minimum 2 minutes), checked every 5 minutes. Telegram token/chat settings are stored in root-only configuration; use a dedicated bot. Source failure alerts do not require enabling success notifications. Destination notifications are sent for received backups (if enabled) and missing-backup monitoring (if enabled).
 
 The normal cron dispatcher runs every minute and starts a profile when its configured interval has elapsed since its last attempt. It resumes after downtime, but does not replay all missed schedules. Custom five-field numeric cron is supported with local server time. Concurrent runs for the same profile are prevented with a filesystem lock. If a previous upload is pending, the client tries it first rather than creating an unlimited queue during outages. After its expiry, a new archive can be created. Changing a destination while a pending job exists may require reverting the destination or letting that job expire.
 
-Backup scope is explicitly selected paths, not a bare-metal disk image. Root selection excludes `/proc`, `/sys`, `/dev`, `/run`, the client configuration and temporary state. Be careful with mountpoints, other backup vaults and live application directories. Archive creation is strict: if GNU tar reports a changed/unreadable file, the run fails rather than publishing a potentially incomplete snapshot. Use application-level dumps or filesystem snapshots for changing data. The TAR archive records file metadata, ACLs, extended attributes and SELinux attributes where supported. The safe restore tool intentionally does not reapply privileged metadata or links.
+Backup scope is explicitly selected paths, not a bare-metal disk image. Root selection excludes `/proc`, `/sys`, `/dev`, `/run`, the client configuration, temporary state and preserved local archive directory. Be careful with mountpoints, other backup vaults and live application directories. Archive creation is strict: if GNU tar reports a changed/unreadable file, the run fails rather than publishing a potentially incomplete snapshot. Use application-level dumps or filesystem snapshots for changing data. The TAR archive records file metadata, ACLs, extended attributes and SELinux attributes where supported. The safe restore tool intentionally does not reapply privileged metadata or links.
+
+## Telegram notification test (both roles)
+
+In Advanced setup, enable Telegram, enter the BotFather token and target Chat ID (the token is hidden), and choose whether to notify on successful backups. The program calls Telegram `getMe` to identify the bot, displays `@bot_username` and its `https://t.me/...` link, and asks you to open the bot and press **Start** (send `/start`). For a group/channel, add the bot and give it permission to send. Only after your confirmation does it attempt a test message. An API error is explained without printing the secret token. A failed or skipped test does not verify delivery; settings may still be kept and tested later.
+
+- SOURCE menu **15** or `sudo topiko-backup telegram-test --profile b1`.
+- DESTINATION menu **13** or `sudo topiko-backup telegram-test b1`.
+- Telegram disabled by default; `NO_COLOR=1` disables terminal colors, and non-interactive output is plain text.
 
 ## Commands
 
@@ -188,7 +194,8 @@ Backup scope is explicitly selected paths, not a bare-metal disk image. Root sel
 | `topiko-backup status` / `logs` | Status and logs |
 | `topiko-backup repair` | Check/restore core packages, local schedule and pins |
 | `topiko-backup update FILE SHA256` | Install a locally obtained release after digest verification |
-| `topiko-backup uninstall` | Disable schedule and remove executable, retain state |
+| `topiko-backup telegram-test --profile b1` | Identify bot and send a test notification |
+| `topiko-backup uninstall` | Confirm complete uninstall; preserve backup archives only (and archive metadata) |
 
 | Destination command | Function |
 |---|---|
@@ -205,61 +212,91 @@ Backup scope is explicitly selected paths, not a bare-metal disk image. Root sel
 | `topiko-backup-server fingerprint` | Display default SSH host fingerprint |
 | `topiko-backup-server repair` | Reinstall core prerequisites and validate/restart receiver |
 | `topiko-backup-server update FILE SHA256` | Verified local release update (restarts receiver) |
-| `topiko-backup-server uninstall` | Disable service/cron/keys, preserve vault and restricted accounts |
+| `topiko-backup-server telegram-test b1` | Identify bot and send a test notification |
+| `topiko-backup-server uninstall` | Confirm complete uninstall; preserve vault archives and metadata |
 
-Both support `--help` and `--version`. Most administration commands require root. The installed command names and configuration paths have not changed.
+Both support `--help` and `--version`. Most administration commands require root. The installed configuration paths have not changed. On destination `topiko-backup` is an alias of `topiko-backup-server`. The latter remains the restricted login shell and systemd receiver path.
 
-## Upgrade from 1.0.0 (no reinstall)
+## Upgrade from 1.0.0 / 1.0.1 (one-time, no reinstall)
 
-Download the new release files to a trusted administrator machine and independently verify their checksums. Copy the correct file to each server. First upgrade the destination when no backup is in progress, then the source. Use the existing **local update** command (1.0.0 supports it) and the actual 64-character hash from a trusted copy of `SHA256SUMS`:
+The legacy updater expects different asset names. Version 1.0.2 distributes only `topiko-backup.sh`. Upgrade once using the existing **local update** command; future signed updates use the unified asset. The new installer contains both legacy role markers so the old role validation can accept it. Do not uninstall first. Wait until uploads are idle; make an independent backup of the existing archives, app config and keys before the change. Verify the signed manifest on a trusted admin computer and use the exact SHA256 from it, not a value copied from an unverified download.
 
 ```bash
-# DESTINATION only
-sudo topiko-backup-server update /root/destination.sh DESTINATION_SHA256
+# DESTINATION, using the existing installed command
+sudo topiko-backup-server update /root/topiko-backup.sh VERIFIED_SHA256
+sudo topiko-backup-server status
 sudo topiko-backup-server --version
-# SOURCE only
-sudo topiko-backup update /root/source.sh SOURCE_SHA256
+# The status command also activates the common command alias on upgraded destinations.
+sudo topiko-backup status
+
+# SOURCE, after checking the destination receiver
+sudo topiko-backup update /root/topiko-backup.sh VERIFIED_SHA256
 sudo topiko-backup --version
 sudo topiko-backup test --profile b1
+sudo topiko-backup run --profile b1
 ```
 
-Do not run setup again for an already installed instance. The existing profiles, keys, vault, cron, logs and old archive filenames remain valid. Inspect status and verify stored files after upgrading. The receiver is restarted during its update. Keep an independent backup and console access.
+Use the same file and hash on both. Existing configuration, profiles, SSH keys, pins, signing trust, cron and archives remain unchanged. The receiver is restarted by the destination update; a restart failure attempts restoration of the previous executable. Existing 1.0.1 archives and older legacy long names are supported. Live legacy migration and restart still require testing.
 
-## GitHub updates and rollback (1.0.1+)
+## GitHub updates and rollback
 
-Both managers check the public `taiko-ir/topiko-backup` Releases API about once every 24 hours while their scheduled dispatcher/monitor is active. The cached notification appears in the menu. The checker considers numeric `vX.Y.Z` releases among the 30 most recent published releases, including explicitly marked pre-releases. No automatic installation occurs. The check sends only a standard public HTTP request (version in User-Agent); it does not transmit backup content, hostnames, keys, or configuration.
+Source menu **13**, destination menu **11**: Check updates / rollback. On either role:
 
-Source menu **13** / destination menu **11**: Updates / rollback. CLI equivalents (substitute `topiko-backup-server` on the destination):
-
-| Command | Purpose |
+| Command | Function |
 |---|---|
-| `sudo topiko-backup check-updates` | Check now |
-| `sudo topiko-backup trust-release-key /root/topiko-release.pub` | Enroll independently verified maintainer public signing key |
-| `sudo topiko-backup update-github` | Check, ask confirmation, verify and install |
-| `sudo topiko-backup update FILE SHA256` | Manual local update with independently trusted hash |
-| `sudo topiko-backup rollback` | Restore previous installed executable after confirmation |
+| `sudo topiko-backup check-updates` | Check GitHub for a newer published numeric version (including pre-releases) |
+| `sudo topiko-backup update-github` | Download and install a signed unified update after approval |
+| `sudo topiko-backup update FILE SHA256` | Manually install a locally obtained verified release |
+| `sudo topiko-backup rollback` | Restore previous installed executable, preserving configuration |
+| `sudo topiko-backup trust-release-key FILE` | Optional manual enrollment for advanced recovery or intentional trust change |
 
-GitHub installation is **fail-closed**: signed `SHA256SUMS`, `SHA256SUMS.sig`, and correct-role script asset must exist; a separately trusted ED25519 public signing key must be enrolled. The script SHA256, embedded role/version and syntax are checked; a downgrade is refused. OpenSSH must support `ssh-keygen -Y verify`. The maintainer's release-signing key is separate from both backup authentication and destination host keys. No signing key is bundled in this release; the maintainer must generate and distribute the public key/fingerprint over a trusted channel. The first 1.0.0 → 1.0.1 update remains manual.
+Version checks are cached for about 24 hours; no unattended code installation. Fresh installations do not require the user to create or manually enroll a release key: at the first signed GitHub update, the program fetches `topiko-release.pub` from the target release or the v1.0.1 release, verifies its ED25519 fingerprint against the maintainer's pinned value, and stores the public key in root-only configuration. Previously enrolled keys are preserved. The pinned fingerprint is:
 
-The previous binary is retained as `.previous`. Rollback preserves configuration, not arbitrary future schema changes. Rolling the destination back to 1.0.0 through this menu verifies and renames new archives into the original long naming scheme before starting the old receiver. Do not manually replace the destination binary with 1.0.0 while new-style archives exist; that version cannot recognize them. If a rollback fails, inspect the logs and retain the metadata. This is not a full transactional recovery of system configuration.
+```text
+SHA256:eGdqiErp6FSxPlctrr681xIwoqR8kfJ7BAiYw75GK4o
+```
+
+A different key, unavailable key without prior enrollment, invalid signature, hash mismatch, missing required assets, wrong version or syntax causes refusal. Manual trust enrollment is an explicit advanced action and must be independently verified. OpenSSH needs `ssh-keygen -Y verify`. The public signing key is not a backup authentication key. Never download a replacement and trust it blindly. Only the maintainer holds the signing private key. The first 1.0.1 → 1.0.2 migration uses the local verified method above.
 
 ### Publish a signed release (maintainer only)
 
-On your own trusted workstation, generate a dedicated passphrase-protected release signing key once. Keep the private key offline or securely backed up; do not upload it, or copy it to backup servers.
+Use the existing signing key on a trusted development computer; do not generate a different key for every version. In the extracted project directory:
 
 ```bash
-ssh-keygen -t ed25519 -f ~/.ssh/topiko-release-signing -C topiko-release
-ssh-keygen -lf ~/.ssh/topiko-release-signing.pub
-# In the release folder, after ALL script changes:
-sha256sum source.sh destination.sh > SHA256SUMS
-ssh-keygen -Y sign -f ~/.ssh/topiko-release-signing -n topiko-backup-release SHA256SUMS
+sha256sum -c SHA256SUMS
+# If you intentionally change the executable, regenerate the manifest before signing:
+# sha256sum topiko-backup.sh > SHA256SUMS
+env -u SSH_AUTH_SOCK -u SSH_AGENT_PID SSH_ASKPASS_REQUIRE=never \
+  ssh-keygen -Y sign -f ~/.ssh/topiko-release-signing -n topiko-backup-release SHA256SUMS
+cp ~/.ssh/topiko-release-signing.pub ./topiko-release.pub
+ssh-keygen -lf topiko-release.pub
 ```
 
-Attach `source.sh`, `destination.sh`, `SHA256SUMS`, `SHA256SUMS.sig` and the optional ZIP to the GitHub Release tagged `v1.0.1` (future releases use their matching version). Share the public key (e.g. `topiko-release.pub`) and its fingerprint independently; administrators enroll that key once using the command above. Never enroll a replacement key blindly from a potentially compromised release. A signature made with an unknown key, an unsigned manifest, or a mismatch will not install. GitHub commit signing is not a substitute for this asset signature. Do not publish private keys, live configs, Telegram tokens, or real backups.
+The fingerprint must match the pin above. Verify the signature (create a private temporary directory):
+
+```bash
+verify_dir=$(mktemp -d)
+printf 'topiko-release %s\n' "$(cat topiko-release.pub)" > "$verify_dir/allowed"
+ssh-keygen -Y verify -f "$verify_dir/allowed" -I topiko-release \
+  -n topiko-backup-release -s SHA256SUMS.sig < SHA256SUMS
+rm -f "$verify_dir/allowed"
+rmdir "$verify_dir"
+```
+
+Commit the eight project files to `main` and remove the two old installers (`source.sh`, `destination.sh`) from `main` only. Keep earlier release tags/assets intact. Create the tag `v1.0.2` from the final commit, mark it a pre-release until live testing is complete, attach `topiko-backup.sh`, `SHA256SUMS`, `SHA256SUMS.sig`, `topiko-release.pub`, and optionally the distribution ZIP. The ZIP is not covered by the executable-only manifest. GitHub commit signing is not a substitute for this asset signature. Never publish the signing private key, backup private keys, live configs, Telegram tokens or actual backups. This package is unsigned until the maintainer signs it.
+
+## Enable / Disable versus complete uninstall
+
+- SOURCE menu **9**: toggle automatic backups for the selected profile. Manual runs remain possible; configuration, key, pending files and archives are retained.
+- DESTINATION menu **7**: toggle upload permission for a registered source. Other sources and the receiver continue to operate; existing archives and retention settings are retained. Automatic retention can continue for a disabled source.
+- SOURCE menu **14** / DESTINATION menu **12**: complete uninstall. Type `UNINSTALL` exactly; Enter defaults to `CANCEL`. Active root operations can prevent removal until they finish. Stop any other administrative menus first.
+- Source removes the installed executable, saved role, cron, configuration, SSH key/pins, signing trust, logs and managed runtime state. Existing locally retained and pending archives (and their job metadata) move under `/var/lib/topiko-backup-preserved/<UTC-time>-<id>/`. Remote archives are untouched. Custom temporary directories outside managed state are not recursively deleted.
+- Destination stops/removes its receiver service and schedule, revokes managed keys, removes verified managed accounts and group, removes only the exact marked SSH block with config validation/reload, and removes configuration, logs, signing trust, role and program. Registered archive directories including hidden metadata move into `<storage>/.preserved-<UTC-time>-<id>/` in the same vault. Old archives there are not subject to the new installation's automatic retention. The vault marker and unrelated files are preserved. Use `ls -la` to see these folders. If a managed account, directory, SSH block or filesystem move is unsafe, uninstall stops rather than destroying data; inspect the error and retry.
+- Installed system packages, the system's normal SSH service, downloaded installer and administrator-owned files are not removed. After full uninstall, start setup again, select the role, generate/register keys and enter fresh settings. Retained archives are not automatically imported into the new retention cycle. To restore them, use independent administrator access and the safe restore command.
 
 ## Archive filenames and metadata
 
-New archives on a 1.0.1 destination look like `2026-12-03_00-30-00Z_8a7b6c5d4e3f.tar.zst`. The parent directory identifies the source, `Z` denotes UTC, and the final short suffix prevents collisions. The root-owned hidden `.meta-<archive>.json` sidecar records the full job ID, SHA256, size and format. Keep it alongside the archive when moving an entire vault. Existing 1.0.0 long filenames are recognized without migration. The `list`, `verify`, `export` and retention operations handle both formats. Missing or inconsistent metadata causes an error instead of silently ignoring the archive. Do not manually rename archives or remove sidecars. Exported standalone recovery files do not require a sidecar to restore.
+New archives on a 1.0.1 or later destination look like `2026-12-03_00-30-00Z_8a7b6c5d4e3f.tar.zst`. The parent directory identifies the source, `Z` denotes UTC, and the final short suffix prevents collisions. The root-owned hidden `.meta-<archive>.json` sidecar records the full job ID, SHA256, size and format. Keep it alongside the archive when moving an entire vault. Existing 1.0.0 long filenames are recognized without migration. The `list`, `verify`, `export` and retention operations handle both formats. Missing or inconsistent metadata causes an error instead of silently ignoring the archive. Do not manually rename archives or remove sidecars. Exported standalone recovery files do not require a sidecar to restore.
 
 
 ## Databases and encryption
@@ -288,18 +325,18 @@ sudo topiko-backup-server export b1 EXACT_FILENAME /root/recovery.tar.zst
 For a safe staging restore on a separate trusted Linux system with the client script available:
 
 ```bash
-sudo bash source.sh restore /root/recovery.tar.zst /root/restore-staging
+sudo bash topiko-backup.sh --role source restore /root/recovery.tar.zst /root/restore-staging
 # Optional select only a relative member/prefix (e.g. etc/openvpn):
-sudo bash source.sh restore /root/recovery.tar.zst /root/restore-selected --member etc/openvpn
+sudo bash topiko-backup.sh --role source restore /root/recovery.tar.zst /root/restore-selected --member etc/openvpn
 # Encrypted file (on the recovery machine only):
-sudo bash source.sh restore /root/recovery.tar.zst.age /root/restore-encrypted --identity /root/recovery-key.txt
+sudo bash topiko-backup.sh --role source restore /root/recovery.tar.zst.age /root/restore-encrypted --identity /root/recovery-key.txt
 ```
 
 The target must be a new root-owned directory with safe parents. Safe staging extracts regular files and directories only; symlinks, hardlinks, special devices and privileged metadata are not applied. Review staged data before transferring files to a service. To perform a full-fidelity restore of trusted data, inspect the archive and use distribution-specific GNU tar and database restore procedures in an isolated recovery environment; never automatically extract a potentially malicious source archive as root over a live filesystem. A SHA256 match alone does not prove a backup is logically correct or free of malware.
 
 ## Security model and SSH changes
 
-The server installs a dedicated `topiko-upload` group and a restricted login-shell executable for each source. It appends a marked `Match Group topiko-upload` block to standard `/etc/ssh/sshd_config`, disables password and forwarding access for that group, restricts authentication to its authorized keys and forces a fixed command. The existing config is backed up under `/etc/topiko-backup-server/sshd_config.before-topiko`, the candidate is tested with `sshd -t`, and the service is reloaded (rollback attempted on failure). The effective SSH configuration is checked at source registration for a representative connection. Unusual pre-existing `Match`, Include, custom service/config, external identity providers, PAM or SELinux policies need administrator review. Do not disable SELinux or weaken SSH settings to make it work. If needed, use the console to restore the saved original config (review any later admin changes first). Keep the marked block at the end of the configuration. Uninstall leaves the group restrictions in place so retained accounts are not made unrestricted.
+The server installs a dedicated `topiko-upload` group and a restricted login-shell executable for each source. It appends a marked `Match Group topiko-upload` block to standard `/etc/ssh/sshd_config`, disables password and forwarding access for that group, restricts authentication to its authorized keys and forces a fixed command. The existing config is backed up under `/etc/topiko-backup-server/sshd_config.before-topiko`, the candidate is tested with `sshd -t`, and the service is reloaded (rollback attempted on failure). The effective SSH configuration is checked at source registration for a representative connection. Unusual pre-existing `Match`, Include, custom service/config, external identity providers, PAM or SELinux policies need administrator review. Do not disable SELinux or weaken SSH settings to make it work. If needed, use the console to restore the saved original config (review any later admin changes first). Keep the marked block at the end of the configuration. Complete uninstall removes verified managed upload accounts and only the exact Topiko SSH block. If the block was modified or account identity is unexpected, it refuses unsafe cleanup. Keep independent administrator access during installation and removal.
 
 Each account's root-owned authorized_keys file additionally specifies `restrict,command="topiko-upload-v1"` and optional `from=` CIDR. The login shell validates the requested operation and forwards bytes to a local Unix socket. The independent receiver authenticates the socket peer's kernel UID using `SO_PEERCRED`; it validates metadata, enforces quota/rate/size, checks SHA256, then stores a root-owned file in a root-only directory. It does not execute sender commands or extract sender archives. Receipt is issued only after final publication and fsync. The receiver listens on a local socket only, not a new network port.
 
@@ -346,7 +383,7 @@ After preparing the destination, you may use JSON-based configuration. Example s
 ```
 
 ```bash
-sudo bash destination.sh init --storage /backups --cleanup 03:00
+sudo bash topiko-backup.sh --role destination init --storage /backups --cleanup 03:00
 sudo topiko-backup-server register --file /root/source.json
 ```
 
@@ -366,9 +403,11 @@ Client configuration example (the independently verified host fingerprint must b
 }
 ```
 
-Generate the profile's public key first (requires OpenSSH client installed): `sudo bash source.sh key --profile b1`. Register it at the destination, then run `sudo bash source.sh configure /root/client.json`. Use `--skip-packages` with setup/configure/init only if you have already installed all requirements. The destination will not accept an unregistered key; the client pins the host before saving the configuration.
+Generate the profile's public key first (requires OpenSSH client installed): `sudo bash topiko-backup.sh --role source key --profile b1`. Register it at the destination, then run `sudo bash topiko-backup.sh --role source configure /root/client.json`. Use `--skip-packages` with setup/configure/init only if you have already installed all requirements. The destination will not accept an unregistered key; the client pins the host before saving the configuration.
 
 ## Installed paths
+
+Saved role: `/etc/topiko-backup.role`. On the destination, `/usr/local/sbin/topiko-backup` aliases `/usr/local/sbin/topiko-backup-server`.
 
 | Source | Destination |
 |---|---|
