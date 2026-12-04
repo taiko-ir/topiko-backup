@@ -1,82 +1,101 @@
-# Test report — TopikoBackup 1.1.0
+# Test report — TopikoBackup 1.2.0
 
-**Result: 57/57 local assertions passed. Pre-release, not independently audited.**
+**Result: 82/82 local assertions passed. Pre-release, not independently audited.**
 
-The actual 1.0.2 ZIP installer was used as the development baseline. The new installer and both embedded Python runtimes were compiled; isolated test harnesses invoked the real functions without deploying accounts or services on the host. The five compression and safe staging restore tests used real GNU tar/compression utilities and real temporary files. The receiver tests exercised the actual socket protocol and archive commit in a temporary vault, substituting only the SSH account lookup/identity check (no real SSH session). Time, systemctl, Telegram delivery and selected configuration functions were mocked where necessary. The previous 1.0.2 updater's real local update function was exercised with both roles against temporary executable copies. This does not establish that the GitHub updater or service restart will work on every real machine.
+Baseline: the supplied v1.1.0 ZIP. The installer SHA256 was `ba588a0d85dd7ad3043e20f8aaa526385a2cf5ca06aa5aa70a8d106e7b81dbeb`, matching the previously published digest. The new installer and both embedded runtimes were compiled. Tests ran real functions in isolated temporary directories. The local receiver used Unix socket pairs with authenticated identity lookup/checks substituted; actual OpenSSH login-shell/account enforcement was not exercised. Five real archives were created and restored using GNU tar/compression utilities. Setup prompts, network responses, system service status and Telegram delivery were mocked where indicated. Both old local updater implementations accepted the new executable in isolated copies.
 
 ## Executed assertions
 
 | # | Check | Result |
 |---:|---|---|
-| 1 | Shell syntax | PASS |
-| 2 | Both embedded runtimes compile | PASS |
-| 3 | Version 1.1.0 | PASS |
-| 4 | source help includes new command | PASS |
-| 5 | destination help includes new command | PASS |
-| 6 | Release executable validation | PASS |
-| 7 | Hourly cron next occurrence | PASS |
-| 8 | Every five calendar days cron | PASS |
-| 9 | Day-of-month / weekday OR semantics | PASS |
-| 10 | Impossible calendar schedule returns unknown | PASS |
-| 11 | Legacy ping accepted | PASS |
-| 12 | Extended ping accepted | PASS |
-| 13 | Reject invalid monitoring interval | PASS |
-| 14 | Reject invalid monitoring next_in | PASS |
-| 15 | Reject invalid monitoring cron | PASS |
-| 16 | Reject invalid monitoring state | PASS |
-| 17 | Reject invalid monitoring release | PASS |
-| 18 | Reject exec request | PASS |
-| 19 | Reject delete request | PASS |
-| 20 | Reject read request | PASS |
-| 21 | Reject download request | PASS |
-| 22 | Reject arbitrary field/path | PASS |
-| 23 | First status stored | PASS |
-| 24 | Five-day deadline from destination receipt clock | PASS |
-| 25 | No repeated rapid writes | PASS |
-| 26 | Failed run does not slide deadline | PASS |
-| 27 | No missing-backup alert before grace | PASS |
-| 28 | Missing backup after grace | PASS |
-| 29 | Stale heartbeat detected, cause unknown | PASS |
-| 30 | Schedule change resets expected deadline | PASS |
-| 31 | Fresh inactive cron report triggers distinct alert | PASS |
-| 32 | Intentional pause suppresses missing-backup and cron alerts | PASS |
-| 33 | Pause does not suppress stale heartbeat | PASS |
-| 34 | Legacy source fallback after configured interval plus grace | PASS |
-| 35 | Local receiver legacy ping works | PASS |
-| 36 | Local receiver acknowledges extended ping | PASS |
-| 37 | Local receiver rejects unsupported command | PASS |
-| 38 | Actual local upload receipt | PASS |
-| 39 | Archive bytes and metadata preserved | PASS |
-| 40 | Idempotent upload receipt | PASS |
-| 41 | Reject corrupt payload without committing archive | PASS |
-| 42 | New accepted archive advances anchor | PASS |
-| 43 | Monitoring alerts deduplicated | PASS |
-| 44 | Recovery message emitted on cleared issue | PASS |
-| 45 | Telegram reuse skips reentering credentials after consent | PASS |
-| 46 | Telegram reuse refusal permits new credentials | PASS |
-| 47 | Independent systemd timer + service generated | PASS |
-| 48 | Enable timer and kick on changes | PASS |
-| 49 | Heartbeat units removed by stop helper | PASS |
-| 50 | zstd archive and actual restore | PASS |
-| 51 | gzip archive and actual restore | PASS |
-| 52 | bzip2 archive and actual restore | PASS |
-| 53 | xz archive and actual restore | PASS |
-| 54 | none archive and actual restore | PASS |
-| 55 | 1.0.2 source updater accepts 1.1.0, preserves previous bytes | PASS |
-| 56 | 1.0.2 destination updater accepts 1.1.0, preserves previous bytes | PASS |
-| 57 | 1.0.2 receiver accepts extended ping as legacy ping | PASS |
+| 1 | POSIX shell syntax | PASS |
+| 2 | Both embedded runtimes compile and load | PASS |
+| 3 | CLI version 1.2.0 | PASS |
+| 4 | source CLI help retains status and update commands | PASS |
+| 5 | destination CLI help retains status and update commands | PASS |
+| 6 | source release validation | PASS |
+| 7 | source size 0 | PASS |
+| 8 | source size 512 | PASS |
+| 9 | source size 179200 | PASS |
+| 10 | source size 478748 | PASS |
+| 11 | source size 1048576 | PASS |
+| 12 | source size 3221225472 | PASS |
+| 13 | source size 2199023255552 | PASS |
+| 14 | source size None | PASS |
+| 15 | source Tehran time conversion | PASS |
+| 16 | source UTC internal state | PASS |
+| 17 | source Telegram format | PASS |
+| 18 | source key stays one unmodified line | PASS |
+| 19 | destination release validation | PASS |
+| 20 | destination size 0 | PASS |
+| 21 | destination size 512 | PASS |
+| 22 | destination size 179200 | PASS |
+| 23 | destination size 478748 | PASS |
+| 24 | destination size 1048576 | PASS |
+| 25 | destination size 3221225472 | PASS |
+| 26 | destination size 2199023255552 | PASS |
+| 27 | destination size None | PASS |
+| 28 | destination Tehran time conversion | PASS |
+| 29 | destination UTC internal state | PASS |
+| 30 | destination Telegram format | PASS |
+| 31 | destination key stays one unmodified line | PASS |
+| 32 | Legacy ping accepted | PASS |
+| 33 | Stats ping accepted | PASS |
+| 34 | Reject request {'op': 'ping', 'version': 1, 'stats': True, 'source': 'b2'} | PASS |
+| 35 | Reject request {'op': 'ping', 'version': 1, 'stats': True, 'path': '/backups'} | PASS |
+| 36 | Reject request {'op': 'ping', 'version': 1, 'stats': False} | PASS |
+| 37 | Reject request {'op': 'ping', 'version': 1, 'stats': 1} | PASS |
+| 38 | Reject request {'op': 'read', 'version': 1, 'stats': True} | PASS |
+| 39 | Reject request {'op': 'delete', 'version': 1, 'stats': True} | PASS |
+| 40 | Reject request {'op': 'exec', 'version': 1, 'stats': True} | PASS |
+| 41 | Reject request {'op': 'download', 'version': 1, 'stats': True} | PASS |
+| 42 | Heartbeat accepted by v1.1.0 receiver | PASS |
+| 43 | Rate limit default unchanged | PASS |
+| 44 | Grace default remains 60 minutes | PASS |
+| 45 | Empty stats return zero, not unknown | PASS |
+| 46 | Actual local receiver commit | PASS |
+| 47 | Idempotent receipt retained | PASS |
+| 48 | Stats report archive count and exact bytes | PASS |
+| 49 | Second identity upload | PASS |
+| 50 | Second identity stats only its archive | PASS |
+| 51 | First identity cannot see second archive | PASS |
+| 52 | Cross-source stats field rejected | PASS |
+| 53 | Rate limit still rejects immediate new archive | PASS |
+| 54 | Receiver failure retained independently of last success | PASS |
+| 55 | Destination one row per source | PASS |
+| 56 | Destination detailed status includes sizes and failed result | PASS |
+| 57 | Corrupt archive rejected | PASS |
+| 58 | Corrupt upload does not increase count | PASS |
+| 59 | No missing alert before one hour grace | PASS |
+| 60 | First alert after one hour grace | PASS |
+| 61 | No duplicate before 24 hours | PASS |
+| 62 | Second alert at 24 hours | PASS |
+| 63 | Setup no key confirmation cancels without schedule or backup | PASS |
+| 64 | Failed SSH test cannot offer first backup | PASS |
+| 65 | Wrong registered identity blocks setup | PASS |
+| 66 | Retry then confirm schedule then first backup | PASS |
+| 67 | Source accepts matching bounded stats | PASS |
+| 68 | Source rejects stats from mismatched identity | PASS |
+| 69 | Old destination unsupported stats fallback | PASS |
+| 70 | Source compact summary one row each, unknown not zero | PASS |
+| 71 | Source detailed status separates latest archive and result | PASS |
+| 72 | source v1.1.0 local updater accepts new script | PASS |
+| 73 | destination v1.1.0 local updater accepts new script | PASS |
+| 74 | zstd real archive and safe staged restore | PASS |
+| 75 | gzip real archive and safe staged restore | PASS |
+| 76 | bzip2 real archive and safe staged restore | PASS |
+| 77 | xz real archive and safe staged restore | PASS |
+| 78 | none real archive and safe staged restore | PASS |
+| 79 | source actual log uses local UTC offset | PASS |
+| 80 | source historical log display converts UTC | PASS |
+| 81 | destination actual log uses local UTC offset | PASS |
+| 82 | destination historical log display converts UTC | PASS |
 
-## Limits and required real-server validation
+## Limits and acceptance tests
 
-- This container has no running systemd, OpenSSH daemon, or ssh-keygen. Real SSH login-shell restrictions, peer identity, network timeout behavior, systemd timer activation/reboot, Cron execution, account creation/deletion, and live rollback/service restart were not validated here.
-- Telegram API traffic was mocked. A real bot test must be performed on each server/profile that sends notifications.
-- The maintainer must sign SHA256SUMS with the existing private key and publish the required assets. Signed GitHub download/installation was not tested against a published 1.1.0 release; no private key is in this package.
-- Heartbeats are authenticated but source-reported; a compromised source can lie, deliberately pause, change the reported schedule or stop sending. They do not prove machine health. Destination monitoring is itself dependent on its own Cron, clock and availability. Calendar Cron estimates around DST or daemon-specific behavior may differ. Legacy sources use a configurable fallback; enabling alerts before first synchronization may produce fallback alerts. Set grace longer than a typical full backup and upload. A rapid configuration change inside the 15-second receiver limit is picked up by the next timer.
-- The old archive and SSH upload protocol were retained. Broader distribution/SELinux, database dump and age-encryption integration, concurrent high-load stress, and independent security audit remain outstanding; the 57 checks are not a full security review.
-
-## Recommended acceptance test on disposable machines
-
-1. Independently back up current configuration, SSH keys and at least one tested archive. Update destination first, then each source using the signed release; verify version and receiver status. No uninstall.
-2. Run `topiko-backup heartbeat --profile b1` and `systemctl status topiko-backup-heartbeat.timer --no-pager` on the source; on destination run `topiko-backup monitor-status b1`.
-3. Set a test schedule on the source; confirm its change reaches the destination and an actual upload resets the deadline. Enable monitoring + Telegram in the destination configuration, and test the bot. Use a disposable profile for missed-deadline, independent Cron-stop, heartbeat-stop and recovery alerts; restore services promptly.
-4. Verify backup SHA256, perform a real restore, and test that the restricted backup SSH key cannot open shell, forward ports, read or delete archives. Test mixed 1.0.2 / 1.1.0 upload, reboot, rollback and uninstall only on a test environment first.
+- No live SSH connection, systemd receiver restart, Cron/reboot, or actual Telegram delivery was validated in this environment. No GitHub signing key or credentials were used. A live signed GitHub upgrade is required.
+- Source-side statistics require a v1.2.0 destination. Older, busy or unreachable destinations may display unknown/partial; the legacy upload and heartbeat request forms remain unchanged. The new ping extension exposes only aggregate count, bytes and last archive timestamp of the authenticated source; isolation was tested with substituted peer identities, not actual SSH accounts.
+- Receiver result covers authenticated upload attempts only; failures before reaching the receiver cannot be independently observed there. Source-reported heartbeat information may be stale or untrustworthy.
+- Existing rate limits, retries, retention and monitoring thresholds are preserved. The 60-minute grace and 24-hour reminder were tested with a mocked clock and notification delivery. Existing custom settings are not reset. No security audit, high-load, cross-distribution or live database/age integration is claimed.
+- Before production deployment: independently preserve config/keys and a tested archive; update destination then sources; test restricted SSH authentication, registration retry, source and destination status (including multiple profiles), actual upload/restore, Telegram delivery, monitoring and rollback on test servers.
+- The release is unsigned until the maintainer signs the manifest using the existing Topiko release-signing key.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 — Backup overview & clearer setup (pre-release)
+
+- Guided two-terminal SSH key exchange: green section borders, highlighted unchanged copyable keys/fingerprints, explicit registration confirmation and receiver test before saving a new schedule or offering the first backup.
+- One-line backup overview per profile/source; SOURCE option 19 and DESTINATION option 16 provide detailed color-highlighted status. Existing option numbers remain intact.
+- Authenticated, read-only aggregate archive count, bytes and last timestamp for the requesting source only; older/unavailable destinations report unknown/partial statistics.
+- Dynamic binary size units and server-local display/log timestamps, retaining UTC internally and in archive names.
+- Cleaner Telegram messages with a few relevant emoji; verified existing default 60-minute grace and 24-hour reminder without changing configured values.
+- No changes to upload rate limits, retries, compression, retention, archive format or signed update mechanism.
+- Updated both READMEs and version-pinned install links. Local tests only; real SSH/systemd/Telegram integration and security audit remain outstanding.
+
 ## 1.1.0 — Schedule sync & independent monitoring (pre-release)
 
 - Added authenticated, bounded status and schedule reporting over the existing restricted SSH ping; no reverse SSH, shell, new listening port or remote control of retention.

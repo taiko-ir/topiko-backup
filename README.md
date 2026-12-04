@@ -2,13 +2,13 @@
 
 [English](README.md) | [فارسی](README.fa.md)
 
-![Version](https://img.shields.io/badge/version-1.1.0-11CE98) ![License](https://img.shields.io/badge/license-MIT-blue) ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
+![Version](https://img.shields.io/badge/version-1.2.0-11CE98) ![License](https://img.shields.io/badge/license-MIT-blue) ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
 
 **Secure Linux Backup Manager** — Simple to use. Secure by default.
 
 TopikoBackup is a lightweight, self-hosted **push backup** manager for Linux. It uses one self-contained executable shell script (with an embedded Python 3 standard-library runtime), GNU tar, OpenSSH and cron. No Docker, web panel or application database is required.
 
-> **Version 1.1.0 — unaudited pre-release / release candidate.** The maintainer reported real-server testing of previous releases (including 1.0.2). This new release has local regression tests, not full live SSH/systemd/cron/Telegram integration or an independent security audit. See [TEST_REPORT.md](TEST_REPORT.md). Do not use this as your only backup.
+> **Version 1.2.0 — unaudited pre-release / release candidate.** The maintainer reported real-server testing of previous releases (including 1.1.0). This new release has local regression tests, not full live SSH/systemd/cron/Telegram integration or an independent security audit. See [TEST_REPORT.md](TEST_REPORT.md). Do not use this as your only backup.
 
 ## Features
 
@@ -23,7 +23,9 @@ TopikoBackup is a lightweight, self-hosted **push backup** manager for Linux. It
 - Automatic cron scheduling, per-profile locks, local retry queue, disk reserve and configurable bandwidth/priority.
 - Destination retention by count, age, both or neither; protected minimum age, latest archive protection, per-source quota, maximum archive size and upload rate limit.
 - Optional database dumps, age encryption, Telegram notifications, missing-backup monitoring, administrative export and safe staging restore.
-- Root-only JSON configuration, bounded rotating logs, readable UTC archive names, signed GitHub release updates and rollback.
+- Root-only JSON configuration, bounded rotating logs in server local time, readable UTC archive names, signed GitHub release updates and rollback.
+- Compact one-line-per-profile/source backup overview, independent detailed status, dynamic size units, and cleaner emoji-formatted Telegram notifications.
+- Guided two-terminal SSH registration with a receiver connectivity check before a new schedule or first backup is offered.
 
 ## Requirements and intended platforms
 
@@ -33,26 +35,26 @@ The scripts install core packages and enable the required services. Optional MyS
 
 ## Quick start — one installer, two terminals
 
-[![Download installer v1.1.0](https://img.shields.io/badge/Download-topiko--backup.sh-11CE98?style=for-the-badge)](https://github.com/taiko-ir/topiko-backup/releases/download/v1.1.0/topiko-backup.sh) [![Releases](https://img.shields.io/badge/GitHub-Releases-24292f?style=for-the-badge)](https://github.com/taiko-ir/topiko-backup/releases)
+[![Download installer v1.2.0](https://img.shields.io/badge/Download-topiko--backup.sh-11CE98?style=for-the-badge)](https://github.com/taiko-ir/topiko-backup/releases/download/v1.2.0/topiko-backup.sh) [![Releases](https://img.shields.io/badge/GitHub-Releases-24292f?style=for-the-badge)](https://github.com/taiko-ir/topiko-backup/releases)
 
 ### Quick Install — two commands
 
 Run on each Linux machine, starting with DESTINATION. This short method downloads the same installer as the verified method, but does **not** check the initial signature or hash. Use only a trusted release; the verified method below is strongly recommended before running a program as root. Both methods install identical update capabilities. Never pipe a remote script directly to Bash.
 
 ```bash
-curl -fL 'https://github.com/taiko-ir/topiko-backup/releases/download/v1.1.0/topiko-backup.sh' -o topiko-backup.sh && sudo bash topiko-backup.sh setup
+curl -fL 'https://github.com/taiko-ir/topiko-backup/releases/download/v1.2.0/topiko-backup.sh' -o topiko-backup.sh && sudo bash topiko-backup.sh setup
 ```
 
 ### Verified Install (recommended) — download and verify before running
 
-No browser download or manual upload is needed. Open an administrator terminal on each machine (DESTINATION first). Copy the following entire code block using GitHub's copy icon, paste it into your server terminal, and press Enter. It downloads the **pinned v1.1.0 release**, checks the maintainer's pinned signing-key fingerprint, verifies the signed manifest and SHA256, and launches the interactive installer only if every step succeeds. You do not need to create a signing key. If verification fails, do not bypass it.
+No browser download or manual upload is needed. Open an administrator terminal on each machine (DESTINATION first). Copy the following entire code block using GitHub's copy icon, paste it into your server terminal, and press Enter. It downloads the **pinned v1.2.0 release**, checks the maintainer's pinned signing-key fingerprint, verifies the signed manifest and SHA256, and launches the interactive installer only if every step succeeds. You do not need to create a signing key. If verification fails, do not bypass it.
 
-Requires `curl`, `ssh-keygen` with `-Y verify` support, `sha256sum`, and standard Linux utilities. Use root or an account with sudo. The release must contain all four signed-install assets; if a download returns 404, check the [v1.1.0 release page](https://github.com/taiko-ir/topiko-backup/releases/tag/v1.1.0) before continuing. This version is a pre-release; the pinned URL is intentional and is not an alias for the newest release.
+Requires `curl`, `ssh-keygen` with `-Y verify` support, `sha256sum`, and standard Linux utilities. Use root or an account with sudo. The release must contain all four signed-install assets; if a download returns 404, check the [v1.2.0 release page](https://github.com/taiko-ir/topiko-backup/releases/tag/v1.2.0) before continuing. This version is a pre-release; the pinned URL is intentional and is not an alias for the newest release.
 
 ```bash
 (
   set -eu
-  release='https://github.com/taiko-ir/topiko-backup/releases/download/v1.1.0'
+  release='https://github.com/taiko-ir/topiko-backup/releases/download/v1.2.0'
   workdir=$(mktemp -d)
   cd "$workdir"
   for file in topiko-backup.sh SHA256SUMS SHA256SUMS.sig topiko-release.pub; do
@@ -77,7 +79,7 @@ Requires `curl`, `ssh-keygen` with `-Y verify` support, `sha256sum`, and standar
 Choose `2` for DESTINATION (receives and stores backups), or `1` for SOURCE (sends backups). Follow the two-terminal instructions below. The verified download block already launches setup: do not run setup a second time. Where the guide shows `sudo bash topiko-backup.sh setup`, use the block above instead, unless you already have a verified installer in your current directory. The verified download stays in a temporary directory; once installation is complete, the installed manager does not depend on the downloaded script. To download **only** the installer without running it:
 
 ```bash
-curl -fL 'https://github.com/taiko-ir/topiko-backup/releases/download/v1.1.0/topiko-backup.sh' -o topiko-backup.sh
+curl -fL 'https://github.com/taiko-ir/topiko-backup/releases/download/v1.2.0/topiko-backup.sh' -o topiko-backup.sh
 ```
 
 The download button above saves the file to the device opening GitHub, not to a remote server. Use the terminal block for remote installation. Verified Install is recommended; Quick Install skips initial signature validation. Never pipe a remote script directly to Bash. For existing installations, use the upgrade instructions below or the signed update manager, not a fresh setup.
@@ -127,7 +129,7 @@ Save the complete `SHA256:...` line for the source setup. If TopikoBackup is not
 sudo bash topiko-backup.sh setup
 ```
 
-Choose `1` (SOURCE), then `1` (Normal), and set your backup/profile name, e.g. `b1`. The program generates and prints an ED25519 **public** key before asking about destination settings. Copy the entire line beginning `ssh-ed25519 AAAA...`. Keep this terminal open.
+Choose `1` (SOURCE), then `1` (Normal), and set your backup/profile name, e.g. `b1`. The program generates and prints an ED25519 **public** key in a green-bordered, color-highlighted section before asking about destination settings. Each value is on a separate, unchanged line: do not insert spaces or line breaks inside a key or fingerprint. Copy the entire line beginning `ssh-ed25519 AAAA...`. Keep this terminal open.
 
 If you need to see the key again, run on the **SOURCE**, not destination:
 
@@ -143,11 +145,11 @@ Replace `b1` with the exact source profile. If the source has never been install
 sudo topiko-backup register
 ```
 
-Enter the identical source name `b1`; default SSH user `tb-b1`. At **Source ED25519 public key**, paste the entire public key from step 2. The prompt itself now repeats the exact command and example for the selected profile. Choose retention and optionally enable missing-backup / heartbeat alerts. The schedule is synchronized by a v1.1.0 SOURCE; a manual interval is only a fallback for older sources. The result prints the actual username and destination fingerprint. For a fixed IP, use `register --advanced` to restrict the source IP/CIDR.
+Enter the identical source name `b1`; default SSH user `tb-b1`. At **Source ED25519 public key**, paste the entire public key from step 2. The prompt itself now repeats the exact command and example for the selected profile. Choose retention and optionally enable missing-backup / heartbeat alerts. The schedule is synchronized by a v1.1.0 or newer SOURCE; a manual interval is only a fallback for older sources. The result prints the actual username and destination fingerprint. For a fixed IP, use `register --advanced` to restrict the source IP/CIDR.
 
 ### 4. Finish SOURCE setup (Terminal A)
 
-Enter paths (one per prompt, TAB to complete, empty line to finish), the backup interval, destination IP/hostname, SSH port, actual username and verified destination fingerprint from step 1. For 5 days exactly, enter 7200 minutes and leave custom cron disabled. Test and run the first backup.
+Enter paths (one per prompt, TAB to complete, empty line to finish), the backup interval, destination IP/hostname, SSH port, actual username and verified destination fingerprint from step 1. For 5 days exactly, enter 7200 minutes and leave custom cron disabled. Keep both terminals open. The SOURCE setup asks whether its public key has been registered on every DESTINATION (default N), then tests the pinned SSH connection and restricted receiver identity. If the test fails, fix registration in Terminal B and retry. A new profile/schedule is not saved and the first backup is not offered until the test succeeds. Cancelling leaves the generated key available for another setup attempt; existing profiles are not replaced. After successful verification, accept or decline **Run first backup now**. Declining leaves the automatic schedule enabled.
 
 | Prompt/value | Obtain on | Copy exactly |
 |---|---|---|
@@ -225,7 +227,7 @@ Backup scope is explicitly selected paths, not a bare-metal disk image. Root sel
 - DESTINATION monitors committed, SHA256-verified archive receipts and uses its own clock to track the advertised next deadline. Later reports do not postpone an overdue deadline unless the reported schedule/enabled state changes or a new accepted archive arrives. With monitoring enabled, alerts are evaluated every 5 minutes, normally after the deadline plus 60 minutes grace. Adjust grace and heartbeat timeout (default 20 minutes) in Advanced. A five-day (7200-minute) schedule normally triggers a missing-backup alert after the expected upload time plus grace, not after ten days. The source's estimate uses elapsed intervals since last attempt or the next local calendar Cron match; DST transitions, daemon-specific scheduling and long-running backups can affect estimates. Choose grace longer than a typical full backup and upload duration.
 - A stale Heartbeat means **possible** shutdown, network failure or monitoring-service failure; the exact cause cannot be inferred. A fresh report can indicate that the SOURCE Cron service is inactive. Even if Cron is active, a missing backup may indicate a deleted schedule or failed job. Intentional SOURCE Disable suppresses backup-deadline/Cron alerts, but heartbeat alerts continue. Destination Disable blocks the registered source and suppresses its monitoring alerts. A compromised source can send misleading status or change its reported schedule; this is monitoring, not proof of server health or independent attestation.
 - Old sources continue to upload. Before the first successful synchronization (or for legacy sources), the optional manual fallback interval (60 minutes by default, editable in Advanced) and grace are used. Legacy sources do not generate heartbeat-missing alerts until they have synchronized at least once. Existing destination limits and retention remain locally controlled; status reports never grant shell access or change quotas, retention, credentials or authorization.
-- Destination alerts require enabling `Enable missing-backup / heartbeat alerts`. Configure Telegram on DESTINATION only if remote notification is desired; otherwise alerts are logged. Successful receipt messages are optional. An unresolved alert is normally repeated at most daily; failed delivery is retried after about 15 minutes. A recovery/cleared notification is sent when the issue clears. Duplicate reports of the same condition are suppressed, but source failure and destination overdue alerts have different purposes.
+- Destination alerts require enabling `Enable missing-backup / heartbeat alerts`. Configure Telegram on DESTINATION only if remote notification is desired; otherwise alerts are logged. Successful receipt messages are optional. An unresolved alert is normally repeated 24 hours after the first successfully delivered alert (then daily while unresolved); failed delivery is retried after about 15 minutes. A recovery/cleared notification is sent when the issue clears. Duplicate reports of the same condition are suppressed, but source failure and destination overdue alerts have different purposes.
 
 ```bash
 # SOURCE: immediate heartbeat and timer initialization
@@ -247,9 +249,25 @@ When offered Telegram setup, enable it, enter the BotFather token and target Cha
 - DESTINATION menu **13** or `sudo topiko-backup telegram-test b1`.
 - Telegram disabled by default; `NO_COLOR=1` disables terminal colors, and non-interactive output is plain text.
 
+## Backup overview and detailed status
+
+The main menu displays one line per profile (SOURCE) or registered source (DESTINATION), separated from management options. Each line shows enabled/disabled status, stored archive count, total archive size, latest stored archive time, and the last known backup result. On SOURCE, the result is the last completed local backup attempt; on DESTINATION, it is the last authenticated receiver upload result (or a stored archive as evidence of success before upgrading). An SSH authentication failure before reaching the receiver cannot be observed by DESTINATION; the detailed view also shows the source-reported heartbeat state and freshness when available. The destination total sums registered source archives, excluding preserved/offline archives and incomplete uploads.
+
+Example (illustrative):
+
+```text
+BACKUP OVERVIEW — stored archives | server local time
+b1 | active | 12 backups | 450 MiB | Last: 2026-12-04 14:30:00 +03:30 | success
+b2 | active | 8 backups | 175 KiB | Last: 2026-12-04 15:10:00 +03:30 | failed
+```
+
+Select **19 on SOURCE** or **16 on DESTINATION**, or run `sudo topiko-backup status`, for the color-highlighted detailed view. The old status-and-logs menu entries remain available. Sizes use B, KiB, MiB, GiB and TiB automatically. On SOURCE the count and size are fetched from the destination(s) over the existing authenticated SSH ping; only the aggregate count, byte count and latest committed timestamp for that registered identity are returned. This read-only summary cannot list, download, delete or access other sources' files. For several destinations, totals count stored copies (not unique jobs); unavailable/busy/older destinations show `unknown` or partial totals, never a fabricated zero. Update the destination first for full statistics.
+
+New log records use the server's local timezone and explicit UTC offset. The `logs` command converts old timestamps for display without rewriting the files. Internal scheduling, persisted UTC timestamps, and UTC archive filenames are unchanged. Telegram messages use a few Unicode emoji, readable fields and local timestamps; these are text messages, not separate Telegram sticker files. Existing rate limits and retry behavior are unchanged.
+
 ## Commands — CLI reference
 
-In the menus, SOURCE option 17 sends Heartbeat/sync and option 18 shows help; DESTINATION option 14 shows monitoring and option 15 shows help. Existing option numbers are unchanged.
+In the menus, SOURCE option 17 sends Heartbeat/sync and option 18 shows help; DESTINATION option 14 shows monitoring and option 15 shows help. Existing option numbers are unchanged. SOURCE option **19** and DESTINATION option **16** open **Detailed backup status** without showing logs. Options 6 and 8 still show status and logs.
 
 After installation, both machines use `sudo topiko-backup COMMAND [OPTIONS]`. The saved role determines the available commands. The legacy `topiko-backup-server` command remains valid on DESTINATION. In the examples, replace `b1` with your profile or registered source name, and replace capitalized placeholders with real values. Do not enter square brackets literally.
 
@@ -261,7 +279,7 @@ After installation, both machines use `sudo topiko-backup COMMAND [OPTIONS]`. Th
 | `sudo bash topiko-backup.sh setup` | First-time interactive setup; choose the machine role. |
 | `sudo bash topiko-backup.sh setup --role source` | Explicitly select SOURCE at setup. |
 | `sudo bash topiko-backup.sh setup --role destination` | Explicitly select DESTINATION at setup. |
-| `sudo topiko-backup status` | Display current status. |
+| `sudo topiko-backup status` | Display detailed backup status (archive count/size, last result, dates and role-specific information). |
 | `sudo topiko-backup logs` | Show application logs. |
 | `sudo topiko-backup repair` | Diagnose and repair installation; role-specific checks. |
 | `sudo topiko-backup check-updates` | Check GitHub for a newer release. |
@@ -327,9 +345,9 @@ After installation, both machines use `sudo topiko-backup COMMAND [OPTIONS]`. Th
 
 Internal commands: `tick` (SOURCE cron dispatcher) and `daemon` (DESTINATION receiver service) are not intended for manual operation. To view help before installation, run `sudo bash topiko-backup.sh --role source --help` or `sudo bash topiko-backup.sh --role destination --help` after verifying the file.
 
-## Upgrade from 1.0.2 to 1.1.0 — signed GitHub update
+## Upgrade from 1.1.0 to 1.2.0 — signed GitHub update
 
-Do not uninstall. Wait for running backups to finish; independently preserve configuration, keys and at least one tested archive. Update DESTINATION first, then each SOURCE. The v1.0.2 updater already expects `topiko-backup.sh` and verifies the signed release. Confirm the new version only if the release and signature are valid.
+Do not uninstall. Wait for running backups to finish; independently preserve configuration, keys and at least one tested archive. Update DESTINATION first, then each SOURCE. The v1.1.0 updater already expects `topiko-backup.sh` and verifies the signed release. Confirm the new version only if the release and signature are valid.
 
 ```bash
 # DESTINATION first
@@ -345,7 +363,7 @@ sudo topiko-backup heartbeat --profile b1
 sudo topiko-backup test --profile b1
 ```
 
-The heartbeat timer is also installed on the next source Cron tick; the explicit `heartbeat` command initializes it immediately. On DESTINATION, `sudo topiko-backup monitor-status b1` should show the synchronized schedule; use `config b1` if you want to enable alerts and Telegram. Existing settings and archives are retained. The rollback to 1.0.2 stops/removes the source heartbeat units and discards the two new destination monitoring timeout settings; archive format stays unchanged. After a later re-upgrade, check monitoring settings again. If old v1.0.2 was installed but alerts were disabled, the upgrade does not automatically enable them.
+The heartbeat timer is also installed on the next source Cron tick; the explicit `heartbeat` command initializes it immediately. On DESTINATION, `sudo topiko-backup monitor-status b1` should show the synchronized schedule; use `config b1` if you want to enable alerts and Telegram. Existing settings and archives are retained. Rollback to 1.1.0 restores the previous executable and keeps the archive format, configuration and monitoring settings. The new status-only fields are ignored by 1.1.0. A rollback to a version older than 1.1.0 removes the independent source heartbeat units and resets the newer destination monitoring timeouts. Alerts previously disabled remain disabled on upgrade.
 
 ## Legacy upgrade from 1.0.0 / 1.0.1 (one-time, no reinstall)
 
@@ -413,7 +431,7 @@ rm -f "$verify_dir/allowed"
 rmdir "$verify_dir"
 ```
 
-Commit the eight project files to `main`. No installer rename is needed when upgrading from 1.0.2. If the two old installers (`source.sh`, `destination.sh`) are still present, remove them from `main` only. Keep earlier release tags/assets intact. Create the tag `v1.1.0` from the final commit, mark it a pre-release until live testing is complete, attach `topiko-backup.sh`, `SHA256SUMS`, `SHA256SUMS.sig`, `topiko-release.pub`, and optionally the distribution ZIP. The ZIP is not covered by the executable-only manifest. GitHub commit signing is not a substitute for this asset signature. Never publish the signing private key, backup private keys, live configs, Telegram tokens or actual backups. This package is unsigned until the maintainer signs it.
+Commit the eight project files to `main`. No installer rename is needed when upgrading from 1.1.0. If the two old installers (`source.sh`, `destination.sh`) are still present, remove them from `main` only. Keep earlier release tags/assets intact. Create the tag `v1.2.0` from the final commit, mark it a pre-release until live testing is complete, attach `topiko-backup.sh`, `SHA256SUMS`, `SHA256SUMS.sig`, `topiko-release.pub`, and optionally the distribution ZIP. The ZIP is not covered by the executable-only manifest. GitHub commit signing is not a substitute for this asset signature. Never publish the signing private key, backup private keys, live configs, Telegram tokens or actual backups. This package is unsigned until the maintainer signs it.
 
 ## Enable / Disable versus complete uninstall
 
